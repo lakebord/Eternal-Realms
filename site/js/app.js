@@ -9,7 +9,7 @@ import { Game } from "./game.js";
 import * as store from "./store.js";
 
 const SETTINGS_KEY = "er.settings.v1";
-const DEFAULT_SETTINGS = { userKey: "", accessCode: "", model: "", effort: "medium", textSize: 1.13, simEvery: 8, stream: true, theme: "auto", showContinuity: false, enterNewline: false };
+const DEFAULT_SETTINGS = { userKey: "", accessCode: "", model: "", effort: "medium", narratorModel: "", narratorEffort: "low", textSize: 1.13, simEvery: 8, stream: true, theme: "auto", showContinuity: false, enterNewline: false };
 
 function loadSettings() {
   try { return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") }; } catch { return { ...DEFAULT_SETTINGS }; }
@@ -484,7 +484,8 @@ class App {
     this.screen(
       h("button", { class: "btn ghost sm", onclick: () => (fromGame ? this.play(fromGame.c) : this.menu()) }, fromGame ? "← Back to game" : "← Main menu"),
       h("h2", { style: { marginTop: "12px" } }, "Settings"),
-      h("div", { class: "card" }, h("h3", {}, "AI Game Master"),
+      h("div", { class: "card" }, h("h3", {}, "AI Game Master & Narrator"),
+        h("p", { class: "small muted" }, "Two AIs run each turn: the Game Master decides what happens and keeps the records; the Narrator writes it as a scene, marking who says each line."),
         h("p", { class: "small" }, h("span", { class: `ai-badge ${this.ai ? "on" : "demo"}`, style: { marginTop: 0 } }, h("span", { class: "dot" }), this.ai ? "Connected" : "Demo Mode"), " ", statusText),
         st.access_code_required ? h("label", { class: "f" }, "Access code (from whoever runs this server)", codeInput) : null,
         st.reachable && st.user_keys_allowed && !st.server_key ? [h("label", { class: "f" }, "Your Anthropic API key (optional)", keyInput),
@@ -495,7 +496,9 @@ class App {
         } }, "Save connection"), S.userKey ? h("button", { class: "btn sm danger", onclick: () => { S.userKey = ""; this.saveSettings(); this.settingsScreen(); } }, "Forget my key") : null),
         h("div", { class: "spacer" }),
         h("div", { class: "grid g2" },
-          h("label", { class: "f" }, "Model", sel("model", [["", `Server default (${st.default_model || "Claude Opus 5.5"})`], ["claude-opus-5-5", "Claude Opus 5.5 (best storytelling)"], ["claude-sonnet-5-5", "Claude Sonnet 5.5 (faster, cheaper)"], ["claude-haiku-5-5", "Claude Haiku 5.5 (fastest, cheapest)"]])),
+          h("label", { class: "f" }, "Game Master model", sel("model", [["", `Server default (${st.default_model || "Claude Opus 5.5"})`], ["claude-opus-5-5", "Claude Opus 5.5 (best storytelling)"], ["claude-sonnet-5-5", "Claude Sonnet 5.5 (faster, cheaper)"], ["claude-haiku-5-5", "Claude Haiku 5.5 (fastest, cheapest)"]])),
+          h("label", { class: "f" }, "Narrator model", sel("narratorModel", [["", "Same as the Game Master"], ["claude-opus-5-5", "Claude Opus 5.5 (richest prose)"], ["claude-sonnet-5-5", "Claude Sonnet 5.5 (faster)"], ["claude-haiku-5-5", "Claude Haiku 5.5 (fastest)"]])),
+          h("label", { class: "f" }, "Narrator effort", sel("narratorEffort", [["low", "Low (fast)"], ["medium", "Medium"], ["high", "High"]])),
           h("label", { class: "f" }, "Game Master effort", sel("effort", [["low", "Low (fast)"], ["medium", "Medium"], ["high", "High (most careful, slower)"]])),
           h("label", { class: "f" }, "Off-screen world simulation", sel("simEvery", [[0, "Off"], [4, "Every 4 in-game hours"], [8, "Every 8 in-game hours"], [24, "Every in-game day"], [72, "Every 3 in-game days"]])))),
       h("div", { class: "card" }, h("h3", {}, "Display"),

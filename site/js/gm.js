@@ -98,11 +98,67 @@ export async function callGM({ mode, context, input = "", settings, onText, sign
   return { data, usage: final.usage, model: final.model };
 }
 
-// Defensive normalisation of a turn result (structured outputs should already match).
+// Closes an unfinished JSON document (open strings, arrays, objects) so it can be parsed
+// while it is still streaming. Returns null if nothing usable yet.
+export function partialJSON(raw) {
+  const stack = [];
+  let inStr = false, esc = false, lastSafe = -1;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === "\\") esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === "{" || ch === "[") stack.push(ch);
+    else if (ch === "}" || ch === "]") { stack.pop(); lastSafe = i; }
+    else if (ch === ",") lastSafe = i - 1;
+  }
+  let text = raw;
+  if (inStr) {
+    if (esc) text = text.slice(0, -1);
+    text = text.replace(/\\u[0-9a-fA-F]{0,3}$/, "");
+    text += '"';
+  }
+  const attempt = (t, st) => {
+    let out = t.replace(/[,:]\s*$/, "");
+    for (let i = st.length - 1; i >= 0; i--) out += st[i] === "{" ? "}" : "]";
+    try { return JSON.parse(out); } catch { return undefined; }
+  };
+  let v = attempt(text, stack);
+  if (v !== undefined) return v;
+  // Fall back to the last complete value.
+  if (lastSafe >= 0) {
+    const cut = raw.slice(0, lastSafe + 1);
+    const st2 = [];
+    let s2 = false, e2 = false;
+    for (const ch of cut) {
+      if (s2) { if (e2) e2 = false; else if (ch === "\\") e2 = true; else if (ch === '"') s2 = false; continue; }
+      if (ch === '"') s2 = true; else if (ch === "{" || ch === "[") st2.push(ch); else if (ch === "}" || ch === "]") st2.pop();
+    }
+    v = attempt(cut, st2);
+    if (v !== undefined) return v;
+  }
+  return null;
+}
+
+export function normalizeSegments(d) {
+  const segs = Array.isArray(d?.segments) ? d.segments : [];
+  return segs.filter((x) => x && typeof x.text === "string" && x.text.trim())
+    .map((x) => ({ type: x.type === "dialogue" && x.speaker ? "dialogue" : "narration", speaker: x.type === "dialogue" ? String(x.speaker || "").trim() : "", text: x.text.trim().replace(/^["“]|["”]$/g, "") }));
+}
+
+// Defensive normalisation of a Game Master result (structured outputs should already match).
 export function normalizeTurn(d) {
   const arr = (x) => (Array.isArray(x) ? x : []);
   return {
-    narration: typeof d?.narration === "string" ? d.narration : "",
+    beats: typeof d?.beats === "string" ? d.beats : "",
+    present: arr(d?.present).filter((p) => p && typeof p.name === "string").slice(0, 30)
+      .map((p) => ({ name: p.name, label: String(p.label || p.name), voice: String(p.voice || "") })),
+    ooc_reply: typeof d?.ooc_reply === "string" ? d.ooc_reply : "",
+    segments: Array.isArray(d?.segments) ? normalizeSegments(d) : null,
     system_notices: arr(d?.system_notices).filter((s) => typeof s === "string").slice(0, 20),
     show_stats: !!d?.show_stats,
     combat: {

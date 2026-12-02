@@ -1,10 +1,10 @@
 // The gameplay screen: narrative window, composer, side panels, commands and the turn loop.
 
-import { h, renderNarration, toast, modal, confirmBox, promptBox, download, pickFile, readFileText, imageToPortrait, bar, barClass, fmtN, ago } from "./ui.js";
+import { h, renderNarration, renderSegments, segmentsFromText, segmentsToText, initials, toast, modal, confirmBox, promptBox, download, pickFile, readFileText, imageToPortrait, bar, barClass, fmtN, ago } from "./ui.js";
 import { clockLabel, clone, uid, migrate, REL_DIMENSIONS } from "./state.js";
 import { applyOps } from "./rules.js";
-import { buildTurnContext, buildSimContext, buildSummaryContext, needsSummary, summaryCut } from "./context.js";
-import { callGM, normalizeTurn, partialNarration, GMError, aiAvailable, serverStatus } from "./gm.js";
+import { buildTurnContext, buildNarrateContext, buildSimContext, buildSummaryContext, needsSummary, summaryCut } from "./context.js";
+import { callGM, normalizeTurn, normalizeSegments, partialJSON, GMError, aiAvailable, serverStatus } from "./gm.js";
 import { demoTurn } from "./demo.js";
 import { genreNames, MODE_BY_ID } from "./genres.js";
 import * as store from "./store.js";
@@ -106,45 +106,74 @@ export class Game {
     const start = this.showAll ? 0 : Math.max(0, c.log.length - RENDER_LIMIT);
     const kids = [];
     if (this.demo) kids.push(h("div", { class: "banner", style: { marginBottom: "18px" } },
-      "DEMO MODE: no AI Game Master is connected, so replies are simple templates that don't understand what you type. Saves, panels and state tracking work normally. ",
+      "DEMO MODE: no AI is connected, so replies are simple templates that don't understand what you type. Saves, panels and state tracking work normally. ",
       h("a", { href: "#", onclick: (e) => { e.preventDefault(); this.app.settingsScreen(); } }, "Connect an AI in Settings.")));
     if (start > 0) kids.push(h("div", { class: "notice" }, h("button", { class: "btn sm", onclick: () => { this.showAll = true; this.renderStory(); } }, `Show ${start} earlier entries`)));
-    let lastHead = "";
+    let last = null;
+    const lastGm = this.lastGmIndex();
     for (let i = start; i < c.log.length; i++) {
-      const el = this.entryEl(c.log[i], lastHead);
-      if (c.log[i].head) lastHead = c.log[i].head;
-      kids.push(el);
+      const e = c.log[i];
+      if (e.role === "gm") { const d = this.dividerFor(e, last); if (d) kids.push(d); last = e; }
+      kids.push(this.entryEl(e, i === lastGm));
     }
     this.storyInner.replaceChildren(...kids);
     this.scrollEnd();
   }
 
+  lastGmIndex() { for (let i = this.c.log.length - 1; i >= 0; i--) if (this.c.log[i].role === "gm") return i; return -1; }
+  lastGmEntry(except) { for (let i = this.c.log.length - 1; i >= 0; i--) { const e = this.c.log[i]; if (e.role === "gm" && e !== except) return e; } return null; }
+
   scrollEnd() { requestAnimationFrame(() => { this.story.scrollTop = this.story.scrollHeight; }); }
 
-  entryEl(e, lastHead = "") {
-    if (e.role === "player") return h("div", { class: "entry" }, h("div", { class: `player-line ${e.ooc ? "ooc" : ""}` }, e.text));
+  // Scene divider when the place changes or at least an hour has passed.
+  dividerFor(e, prev) {
+    const [time, loc] = (e.head || "").split("·").map((x) => x.trim());
+    const prevLoc = prev ? (prev.head || "").split("·")[1]?.trim() : null;
+    if (prev && prevLoc === loc && (e.t ?? 0) - (prev.t ?? 0) < 60) return null;
+    return h("div", { class: "scene-divider" }, h("span", { class: "chip-time" }, time || ""), loc ? h("span", { class: "chip-loc" }, "📍 ", loc) : null);
+  }
+
+  roleOf(entry) {
+    const c = this.c;
+    return (label) => {
+      const p = entry.present?.find((x) => x.label === label);
+      if (p && p.label !== p.name) return "";
+      const k = Object.keys(c.npcs).find((n) => n.toLowerCase() === String(label).toLowerCase());
+      return k ? c.npcs[k].role : "";
+    };
+  }
+
+  playerEl(e) {
+    const P = this.c.player;
+    const av = P.portrait ? h("img", { src: P.portrait, alt: "" }) : initials(P.name);
+    return h("div", { class: `entry you ${e.ooc ? "ooc" : ""}` },
+      h("div", { class: "you-body" }, h("div", { class: "speaker" }, e.ooc ? "You → Game Master" : `You · ${P.name}`), h("div", { class: "you-text" }, e.text)),
+      h("div", { class: "avatar you-avatar", "aria-hidden": "true" }, av));
+  }
+
+  entryEl(e, isLatest = false) {
+    if (e.role === "player") return this.playerEl(e);
     if (e.role === "system") return h("div", { class: "entry notice" }, e.text);
-    if (e.role === "sim") return h("div", { class: "entry meanwhile" }, h("div", { class: "h" }, "MEANWHILE"), h("div", { html: renderNarration(e.text) }));
-    const box = h("div", { class: "entry" });
-    if (e.head && e.head !== lastHead) box.append(this.headEl(e.head));
-    else if (e.head) box.append(h("div", { class: "scene-head" }, e.head.split("·")[0]));
-    box.append(h("div", { class: "narr", html: renderNarration(e.text) }));
-    if (e.notices?.length) box.append(h("div", { class: "sysbox" }, h("div", { class: "h" }, "SYSTEM NOTIFICATION"), h("ul", {}, e.notices.map((n) => h("li", {}, n)))));
+    if (e.role === "sim") return h("div", { class: "entry meanwhile" }, h("div", { class: "h" }, "Meanwhile, elsewhere"), h("div", { class: "prose-sm", html: renderNarration(e.text) }));
+    const box = h("div", { class: "entry scene" });
+    const segs = e.segments || segmentsFromText(e.text);
+    box.append(...renderSegments(segs, { roleOf: this.roleOf(e) }));
+    if (e.narratorFailed) box.append(h("div", { class: "awaiting" }, "The Narrator couldn't write this scene, so you're seeing the Game Master's outline."));
+    if (e.ooc_reply) box.append(h("div", { class: "gm-note" }, h("div", { class: "speaker" }, "Game Master · out of character"), h("div", { html: renderNarration(e.ooc_reply) })));
+    if (e.notices?.length) box.append(h("div", { class: "sysbox" }, h("div", { class: "h" }, "SYSTEM"), h("ul", {}, e.notices.map((n) => h("li", {}, n)))));
     if (e.combat?.active && e.combat.enemies.length) {
-      box.append(h("div", { class: "sysbox" }, h("div", { class: "h" }, `COMBAT · ROUND ${e.combat.round || 1}`),
-        e.combat.enemies.map((en) => h("div", { class: "enemy" }, h("span", {}, en.name), h("span", { class: "muted" }, `${en.condition}${en.hp_pct >= 0 ? ` · ~${en.hp_pct}%` : ""}`)))));
+      box.append(h("div", { class: "sysbox combat" }, h("div", { class: "h" }, `COMBAT · ROUND ${e.combat.round || 1}`),
+        e.combat.enemies.map((en) => h("div", { class: "enemy" }, h("span", {}, en.name), h("span", { class: "muted" }, `${en.condition}${en.hp_pct >= 0 ? ` · ~${en.hp_pct}%` : ""}`),
+          en.hp_pct >= 0 ? h("div", { class: "enemy-bar" }, h("div", { style: { width: `${en.hp_pct}%` } })) : null))));
     }
     if (e.stats) {
       box.append(h("div", { class: "statline" }, Object.entries(e.stats.res).map(([k, r]) => bar(k, r.cur, r.max, barClass(k))),
         e.stats.xp ? bar("EXP", e.stats.xp[0], e.stats.xp[1]) : null));
     }
-    if (e.awaiting) box.append(h("div", { class: "awaiting" }, e.awaiting));
+    const foot = h("div", { class: "scene-foot" }, e.awaiting ? h("span", { class: "awaiting" }, e.awaiting) : h("span"));
+    if (isLatest && e.beats && !this.demo) foot.append(h("button", { class: "link-btn", title: "Have the Narrator write this scene again (nothing that happened changes)", onclick: () => this.retell(e) }, "↻ Retell"));
+    box.append(foot);
     return box;
-  }
-
-  headEl(head) {
-    const [time, loc] = head.split("·").map((s) => s.trim());
-    return h("div", { class: "scene-head" }, h("b", {}, time), loc ? h("span", {}, ` · Location: ${loc}`) : null);
   }
 
   // ---------------------------------------------------------------- input
@@ -168,67 +197,63 @@ export class Game {
     await this.turn(opener, { display: null, system: true });
   }
 
-  // One full turn: snapshot → ask GM → validate → apply → save → background memory/simulation.
+  phase(live, text) {
+    live.replaceChildren(h("div", { class: "phase" }, h("span", { class: "pulse" }), h("span", { class: "thinking" }, text)));
+  }
+
+  // The Narrator turns the Game Master's beats into prose, streaming segments as they arrive.
+  async narrate(input, result, priorLog, target, signal) {
+    let lastCount = -1, lastLen = -1;
+    const r = await callGM({
+      mode: "narrate", context: buildNarrateContext(this.c, input, result, priorLog), input: `# GAME MASTER BEATS\n${result.beats}`,
+      settings: { ...this.settings, model: this.settings.narratorModel || this.settings.model, effort: this.settings.narratorEffort || "low" }, signal,
+      onText: (raw) => {
+        if (this.settings.stream === false) return;
+        const segs = normalizeSegments(partialJSON(raw) || {});
+        const len = segs.reduce((a, x) => a + x.text.length, 0);
+        if (!segs.length || (segs.length === lastCount && len === lastLen)) return;
+        lastCount = segs.length; lastLen = len;
+        target.replaceChildren(...renderSegments(segs, { roleOf: this.roleOf({ present: result.present }) }));
+        this.scrollEnd();
+      },
+    });
+    const segs = normalizeSegments(r.data);
+    if (!segs.length) throw new GMError("The Narrator returned nothing.", "invalid", true);
+    return segs;
+  }
+
+  // One full turn: snapshot → Game Master decides → validate & apply → Narrator writes → save.
   async turn(input, { display, ooc = false, system = false } = {}) {
     if (this.busy) return;
     this.busy = true;
     this.setBusy(true);
     const c = this.c;
     const before = clone(c);
+    const priorLog = c.log.slice();
     let playerEntry = null;
     if (display) {
       playerEntry = { role: "player", text: display, ooc, t: c.clock.minutes };
       c.log.push(playerEntry);
       this.storyInner.append(this.entryEl(playerEntry));
     }
-    const live = h("div", { class: "entry" }, h("div", { class: "narr" }, h("span", { class: "thinking" }, "The Game Master considers")));
+    const live = h("div", { class: "entry scene" });
+    this.phase(live, this.demo ? "The story continues" : "The Game Master decides what happens");
     this.storyInner.append(live); this.scrollEnd();
 
+    let result, usage = null;
     try {
-      let result, usage = null;
       if (this.demo) {
         await new Promise((r) => setTimeout(r, 350));
         result = normalizeTurn(demoTurn(c, input));
       } else {
         this.abort = new AbortController();
-        // The context is built from the state *before* this input is added to the log.
         const ctxState = playerEntry ? { ...c, log: c.log.slice(0, -1) } : c;
-        const narrEl = live.querySelector(".narr");
-        let shown = "";
-        const r = await callGM({
-          mode: "turn", context: buildTurnContext(ctxState), input, settings: this.settings, signal: this.abort.signal,
-          onText: (raw) => {
-            const n = partialNarration(raw);
-            if (n && n !== shown && this.settings.stream !== false) { shown = n; narrEl.innerHTML = renderNarration(n); this.scrollEnd(); }
-          },
-        });
+        const r = await callGM({ mode: "turn", context: buildTurnContext(ctxState), input, settings: this.settings, signal: this.abort.signal });
         result = normalizeTurn(r.data);
         usage = r.usage;
-        if (!result.narration.trim()) throw new GMError("The Game Master returned an empty scene. Try again.", "invalid", true);
+        if (!result.beats.trim() && !result.ooc_reply.trim()) throw new GMError("The Game Master returned an empty turn. Try again.", "invalid", true);
       }
-
-      // Apply state changes.
-      const { notices: ruleNotices, rejected } = applyOps(c, result.ops, "gm");
-      if (c.paused) c.clock.minutes = before.clock.minutes; // paused: time doesn't move
-      c.combat = result.combat;
-      const notices = [...result.system_notices, ...ruleNotices.filter((n) => !result.system_notices.some((s) => s.toLowerCase().includes(n.toLowerCase().slice(0, 12))))];
-      const stats = (result.show_stats || result.combat.active)
-        ? { res: clone(c.player.resources), xp: c.player.level != null ? [c.player.xp, c.player.xpNext] : null } : null;
-      const gmEntry = { role: "gm", text: result.narration, notices, stats, combat: result.combat.active ? result.combat : null,
-        awaiting: result.awaiting, head: `${clockLabel(c)} · ${c.location.name || "Unknown"}`, t: c.clock.minutes, rejected: rejected.length || undefined };
-      if (system) gmEntry.opening = true;
-      c.log.push(gmEntry);
-      if (result.memory_note) c.events.push({ t: c.clock.minutes, text: result.memory_note, scope: "story" });
-      c.turn += 1;
-      c.updated = Date.now();
-      if (usage) this.app.lastUsage = usage;
-
-      await this.persistTurn(before);
-      live.replaceWith(this.entryEl(gmEntry, this.prevHead()));
-      this.renderTop(); this.renderHud(); this.renderPanel(); this.scrollEnd();
-      if (rejected.length && this.settings.showContinuity) toast(`${rejected.length} state change(s) rejected as impossible. See World → Continuity.`);
     } catch (err) {
-      // Roll back anything this turn touched.
       this.c = before;
       live.replaceWith(this.errorEl(err, input, display, ooc, system));
       if (display && err.code !== "aborted") { this.input.value = display; this.autosize(); }
@@ -236,14 +261,69 @@ export class Game {
       this.busy = false; this.setBusy(false);
       return;
     }
+
+    // The Game Master's decision is final: apply it.
+    const { notices: ruleNotices, rejected } = applyOps(c, result.ops, "gm");
+    if (c.paused) c.clock.minutes = before.clock.minutes;
+    c.combat = result.combat;
+
+    // The Narrator writes it up.
+    let segments = result.segments, narratorFailed = false;
+    if (!segments) {
+      if (!result.beats.trim()) segments = [];
+      else {
+        this.phase(live, "The Narrator is writing");
+        const target = h("div", { class: "stream" });
+        live.append(target);
+        try { segments = await this.narrate(input, result, priorLog, target, this.abort?.signal); }
+        catch (e) { console.warn("narrator failed", e); segments = [{ type: "narration", speaker: "", text: result.beats }]; narratorFailed = e.code !== "aborted"; }
+      }
+    }
+
+    const notices = [...result.system_notices, ...ruleNotices.filter((n) => !result.system_notices.some((s) => s.toLowerCase().includes(n.toLowerCase().slice(0, 12))))];
+    const stats = (result.show_stats || result.combat.active)
+      ? { res: clone(c.player.resources), xp: c.player.level != null ? [c.player.xp, c.player.xpNext] : null } : null;
+    const gmEntry = { role: "gm", segments, text: segmentsToText(segments), beats: result.beats, present: result.present, input,
+      ooc_reply: result.ooc_reply || undefined, narratorFailed: narratorFailed || undefined,
+      notices, stats, combat: result.combat.active ? result.combat : null,
+      awaiting: result.awaiting, head: `${clockLabel(c)} · ${c.location.name || "Unknown"}`, t: c.clock.minutes, rejected: rejected.length || undefined };
+    if (system) gmEntry.opening = true;
+    const prev = this.lastGmEntry();
+    c.log.push(gmEntry);
+    if (result.memory_note) c.events.push({ t: c.clock.minutes, text: result.memory_note, scope: "story" });
+    c.turn += 1;
+    c.updated = Date.now();
+    if (usage) this.app.lastUsage = usage;
+
+    await this.persistTurn(before);
+    const divider = this.dividerFor(gmEntry, prev);
+    this.storyInner.querySelectorAll(".link-btn").forEach((b) => b.remove());
+    live.replaceWith(...[divider, this.entryEl(gmEntry, true)].filter(Boolean));
+    this.renderTop(); this.renderHud(); this.renderPanel(); this.scrollEnd();
+    if (rejected.length && this.settings.showContinuity) toast(`${rejected.length} state change(s) rejected as impossible. See World → Continuity.`);
     this.busy = false; this.setBusy(false);
     this.input.focus();
     this.afterTurn();
   }
 
-  prevHead() {
-    for (let i = this.c.log.length - 2; i >= 0; i--) if (this.c.log[i].head) return this.c.log[i].head;
-    return "";
+  async retell(entry) {
+    if (this.busy || !entry.beats) return;
+    this.busy = true; this.setBusy(true);
+    this.abort = new AbortController();
+    const idx = this.c.log.indexOf(entry);
+    const old = this.storyInner.querySelectorAll(".entry.scene");
+    const el = old[old.length - 1];
+    const target = h("div", { class: "stream" });
+    const live = h("div", { class: "entry scene" });
+    this.phase(live, "The Narrator is retelling the scene"); live.append(target);
+    el?.replaceWith(live);
+    try {
+      const segs = await this.narrate(entry.input || "", { beats: entry.beats, present: entry.present || [] }, this.c.log.slice(0, Math.max(0, idx - 1)), target, this.abort.signal);
+      entry.segments = segs; entry.text = segmentsToText(segs); delete entry.narratorFailed;
+      await store.put("campaigns", this.c);
+    } catch (e) { toast(e.message || "Couldn't retell the scene."); }
+    live.replaceWith(this.entryEl(entry, true));
+    this.busy = false; this.setBusy(false);
   }
 
   errorEl(err, input, display, ooc, system) {

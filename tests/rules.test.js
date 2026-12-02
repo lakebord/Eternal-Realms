@@ -70,8 +70,31 @@ test("partial narration streaming decoder", () => {
 });
 
 test("normalizeTurn survives junk", () => {
-  const t = normalizeTurn({ narration: 5, ops: "x", combat: { enemies: [{ name: "Wolf" }, null] } });
-  assert.equal(t.narration, "");
+  const t = normalizeTurn({ beats: 5, ops: "x", combat: { enemies: [{ name: "Wolf" }, null] } });
+  assert.equal(t.beats, "");
   assert.deepEqual(t.ops, []);
   assert.equal(t.combat.enemies.length, 1);
+});
+
+import { partialJSON, normalizeSegments } from "../site/js/gm.js";
+import { segmentsFromText } from "../site/js/ui.js";
+
+test("streaming segments parse before the JSON is complete", () => {
+  const v = partialJSON('{"segments":[{"type":"narration","speaker":"","text":"Rain."},{"type":"dialogue","speaker":"Mira","text":"He said \\"hi');
+  const segs = normalizeSegments(v);
+  assert.equal(segs.length, 2);
+  assert.deepEqual(segs[1], { type: "dialogue", speaker: "Mira", text: 'He said "hi' });
+  assert.equal(partialJSON('{"seg'), null);
+});
+
+test("dialogue without a speaker becomes narration", () => {
+  const segs = normalizeSegments({ segments: [{ type: "dialogue", speaker: "", text: "Who?" }] });
+  assert.equal(segs[0].type, "narration");
+});
+
+test("old plain-text scenes convert to speaker segments", () => {
+  const segs = segmentsFromText('The hall is quiet.\n\nReceptionist: "Not disappeared."');
+  assert.deepEqual(segs.map((s) => s.type), ["narration", "dialogue"]);
+  assert.equal(segs[1].speaker, "Receptionist");
+  assert.equal(segs[1].text, "Not disappeared.");
 });

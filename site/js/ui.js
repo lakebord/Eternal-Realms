@@ -7,7 +7,7 @@ export function h(tag, attrs = {}, ...kids) {
     if (k === "class") el.className = v;
     else if (k === "html") el.innerHTML = v;
     else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), v);
-    else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
+    else if (k === "style" && typeof v === "object") for (const [sk, sv] of Object.entries(v)) { if (sk.startsWith("--")) el.style.setProperty(sk, String(sv)); else el.style[sk] = sv; }
     else if (k in el && typeof v !== "string") el[k] = v;
     else el.setAttribute(k, v === true ? "" : v);
   }
@@ -137,4 +137,61 @@ export function ago(ts) {
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   return new Date(ts).toLocaleDateString();
+}
+
+// ---------------------------------------------------------------- story rendering
+
+// Splits older plain-text narration ( Name: "..." lines ) into narration/dialogue segments.
+export function segmentsFromText(text) {
+  const segs = [];
+  const paras = String(text || "").replace(/\r/g, "").split(/\n{2,}|\n(?=[^\n]{1,60}:\s*["“])/);
+  for (let p of paras) {
+    p = p.trim();
+    if (!p) continue;
+    const m = /^([^\n:"“]{1,60}):\s*["“]([\s\S]*?)["”]?\s*$/.exec(p);
+    if (m) segs.push({ type: "dialogue", speaker: m[1].trim(), text: m[2].trim() });
+    else segs.push({ type: "narration", speaker: "", text: p });
+  }
+  return segs;
+}
+
+export function segmentsToText(segs) {
+  return segs.map((s) => (s.type === "dialogue" ? `${s.speaker}: "${s.text}"` : s.text)).join("\n\n");
+}
+
+export function speakerHue(name) {
+  let x = 0;
+  for (const ch of String(name).toLowerCase()) x = (x * 31 + ch.charCodeAt(0)) >>> 0;
+  return x % 360;
+}
+export function initials(name) {
+  const w = String(name).replace(/^(the|a|an)\s+/i, "").split(/\s+/).filter(Boolean);
+  return ((w[0]?.[0] || "?") + (w.length > 1 ? w[w.length - 1][0] : "")).toUpperCase();
+}
+
+const paraHTML = (t) => inline(t).replace(/\n/g, "<br>");
+
+// Renders segments; consecutive lines from the same speaker share one speech block.
+export function renderSegments(segs, { roleOf = () => "" } = {}) {
+  const out = [];
+  let i = 0;
+  while (i < segs.length) {
+    const s = segs[i];
+    if (s.type !== "dialogue") {
+      out.push(h("p", { class: "prose", html: paraHTML(s.text) }));
+      i++; continue;
+    }
+    const lines = [s.text];
+    let j = i + 1;
+    while (j < segs.length && segs[j].type === "dialogue" && segs[j].speaker === s.speaker) lines.push(segs[j++].text);
+    const hue = speakerHue(s.speaker);
+    const role = roleOf(s.speaker);
+    out.push(h("div", { class: "speech", style: { "--hue": hue } },
+      h("div", { class: "avatar", "aria-hidden": "true" }, initials(s.speaker)),
+      h("div", { class: "speech-body" },
+        h("div", { class: "speaker" }, s.speaker, role ? h("span", { class: "role" }, role) : null),
+        lines.map((l) => h("p", { class: "words", html: `“${paraHTML(l)}”` })))));
+    i = j;
+  }
+  return out;
 }

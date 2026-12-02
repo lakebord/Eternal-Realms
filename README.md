@@ -15,6 +15,10 @@ An AI-powered text RPG. Pick any genre (or several), build a character and a wor
   - You can give your character a public identity that differs from the truth.
   - Stats can be renamed or edited.
   - You can upload a portrait.
+- **Two AIs per turn:**
+  - The **Game Master** decides what happens, keeps the records (state changes) and outlines the scene.
+  - The **Narrator** writes that outline as prose. Every line is tagged as narration or as dialogue with a named speaker, so the story shows exactly who says what, each speaker with their own colour.
+  - The Narrator streams as it writes. You can choose its model and effort separately in Settings, and **↻ Retell** rewrites the latest scene without changing what happened.
 - **Player control:** the Game Master's instructions forbid it from writing your dialogue, actions, thoughts or choices. It only resolves what you attempt and then waits for you.
 - **Living world:**
   - NPCs have their own personalities, goals, memories, secrets and nine relationship dimensions.
@@ -57,7 +61,7 @@ site/            game client (static: HTML, CSS, ES modules)
   js/genres.js   genres, modes and mechanics
   js/demo.js     offline Demo Mode narrator
 functions/       Cloudflare Pages Functions (backend)
-  api/gm.js      POST /api/gm: calls Claude with structured outputs, streams NDJSON
+  api/gm.js      POST /api/gm: Game Master, Narrator, world simulation, summaries (Claude, structured outputs, streamed NDJSON)
   api/status.js  GET /api/status: whether an AI provider is configured
   _lib/          Game Master prompts and JSON schemas
 tests/           engine unit tests (npm test)

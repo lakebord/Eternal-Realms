@@ -5,8 +5,8 @@
 //   or {"error":"message","code":"..."}
 
 import Anthropic from "@anthropic-ai/sdk";
-import { TURN_SCHEMA, SIM_SCHEMA, SUMMARY_SCHEMA, WORLD_SCHEMA } from "../_lib/schema.js";
-import { GM_SYSTEM, SIM_SYSTEM, SUMMARY_SYSTEM, WORLD_SYSTEM } from "../_lib/prompts.js";
+import { TURN_SCHEMA, NARRATE_SCHEMA, SIM_SCHEMA, SUMMARY_SCHEMA, WORLD_SCHEMA } from "../_lib/schema.js";
+import { GM_SYSTEM, NARRATOR_SYSTEM, SIM_SYSTEM, SUMMARY_SYSTEM, WORLD_SYSTEM } from "../_lib/prompts.js";
 
 const MODELS = {
   "claude-opus-5-5": { fallbacks: true },
@@ -18,6 +18,7 @@ const EFFORTS = new Set(["low", "medium", "high"]);
 
 const MODES = {
   turn: { system: GM_SYSTEM, schema: TURN_SCHEMA, max: 16000 },
+  narrate: { system: NARRATOR_SYSTEM, schema: NARRATE_SCHEMA, max: 12000 },
   simulate: { system: SIM_SYSTEM, schema: SIM_SCHEMA, max: 12000 },
   summarize: { system: SUMMARY_SYSTEM, schema: SUMMARY_SCHEMA, max: 8000 },
   world: { system: WORLD_SYSTEM, schema: WORLD_SCHEMA, max: 16000 },
@@ -62,6 +63,7 @@ export async function onRequestPost({ request, env }) {
 
   const userContent = mode === "turn"
     ? `${context}\n\n# PLAYER INPUT (this turn)\n${input}`
+    : mode === "narrate" ? `${context}\n\n${input}`
     : `${context}${input ? `\n\n# REQUEST\n${input}` : ""}`;
 
   const params = {

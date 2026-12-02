@@ -177,3 +177,35 @@ function fmt(n) {
   return Number.isInteger(n) ? n.toLocaleString("en-US") : (Math.round(n * 100) / 100).toLocaleString("en-US");
 }
 export { fmt };
+
+// What the Narrator needs: tone, scene, who is present, recent prose, the player's words and the GM's beats.
+export function buildNarrateContext(c, input, result, priorLog) {
+  const genres = c.genres.map((id) => GENRE_BY_ID[id]).filter(Boolean);
+  const P = c.player;
+  const present = result.present.map((p) => {
+    const k = Object.keys(c.npcs).find((n) => n.toLowerCase() === p.name.toLowerCase());
+    const x = k ? c.npcs[k] : null;
+    return `- label "${p.label}"${p.label !== p.name ? ` (true name ${p.name}; the player doesn't know it, don't use it)` : ""}${p.voice ? `; voice: ${p.voice}` : ""}${x?.appearance ? `; looks: ${x.appearance}` : ""}${x?.personality ? `; personality: ${x.personality}` : ""}${x?.mood ? `; mood: ${x.mood}` : ""}`;
+  });
+  const recent = [];
+  for (const e of priorLog.slice(-8)) {
+    if (e.role === "player") recent.push(`[PLAYER] ${e.text}`);
+    else if (e.role === "gm") recent.push(`[NARRATION] ${e.text}`);
+  }
+  return lines([
+    `# TONE`,
+    `Genres: ${genres.map((g) => `${g.name} (${GENRE_NOTES[g.id]})`).join("; ")}`,
+    c.customPremise && `Premise: ${c.customPremise}`,
+    c.world.name && `World: ${c.world.name}`,
+    `# SCENE`,
+    `${clockLabel(c)} (${timeOfDay(c)}). Location: ${c.location.name || "unknown"}${c.location.desc ? ` — ${c.location.desc}` : ""}${c.combat.active ? ". Combat is under way." : ""}`,
+    `# THE PLAYER CHARACTER (refer to them as "you")`,
+    `${P.name}${P.appearance ? `; appearance: ${P.appearance}` : ""}. Never write their words, choices, feelings or unstated actions.`,
+    `# PRESENT`,
+    present.length ? present.join("\n") : "(no one else)",
+    `# RECENT STORY (for continuity of style; don't repeat it)`,
+    recent.join("\n") || "(this is the opening scene)",
+    `# WHAT THE PLAYER WROTE THIS TURN`,
+    input,
+  ]);
+}

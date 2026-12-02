@@ -2,6 +2,7 @@
 // It does not understand your input; it shows how the interface, saves and state tracking work.
 
 import { timeOfDay } from "./state.js";
+import { segmentsFromText } from "./ui.js";
 
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
@@ -36,8 +37,8 @@ export function demoTurn(c, input) {
       ops.push({ type: "currency_add", target: "", field: cur, text: "", amount: -2 });
       ops.push({ type: "item_add", target: "Bread Roll", field: "Common", text: "Still warm.", amount: 1 });
       notices.push(`${cur} -2`, "Item acquired: Bread Roll");
-      narration = "(DEMO) Mira takes your coins and slides a warm bread roll across the counter.";
-    } else narration = "(DEMO) Mira glances at your empty hand and shakes her head.";
+      narration = "(DEMO) The innkeeper takes your coins and slides a warm bread roll across the counter.";
+    } else narration = "(DEMO) The innkeeper glances at your empty hand and shakes her head.";
     ops.push({ type: "time_advance", target: "", field: "", text: "", amount: 2 });
   } else if (/sleep|rest/.test(text)) {
     ops.push({ type: "time_advance", target: "", field: "", text: "", amount: 480 });
@@ -50,7 +51,9 @@ export function demoTurn(c, input) {
     narration = `(DEMO) After a short walk you reach the ${dest}. It is quiet; the demo world has little in it.`;
   } else {
     ops.push({ type: "time_advance", target: "", field: "", text: "", amount: 5 });
-    narration = `(DEMO) ${pick(["The fire pops.", "A cart rattles past outside.", "Somewhere a dog barks."])} Mira watches you, waiting.\n\nMira: "${pick(["Hm. Is that so?", "Anything else?", "You're a strange one."])}"\n\nIn the full game, an AI Game Master would respond to exactly what you wrote. Connect one in Settings.`;
+    narration = `(DEMO) ${pick(["The fire pops.", "A cart rattles past outside.", "Somewhere a dog barks."])} The innkeeper watches you, waiting.\n\nInnkeeper: "${pick(["Hm. Is that so?", "Anything else?", "You're a strange one."])}"\n\nIn the full game, an AI Game Master would respond to exactly what you wrote. Connect one in Settings.`;
   }
-  return { narration, system_notices: notices, show_stats: show, combat, ops, memory_note: "", awaiting: "" };
+  const segments = segmentsFromText(narration);
+  const present = [...new Set(segments.filter((x) => x.type === "dialogue").map((x) => x.speaker))].map((n) => ({ name: n, label: n, voice: "" }));
+  return { beats: narration, segments, present, ooc_reply: "", system_notices: notices, show_stats: show, combat, ops, memory_note: "", awaiting: "" };
 }

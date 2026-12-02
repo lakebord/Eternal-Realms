@@ -40,9 +40,23 @@ const op = {
 export const TURN_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["narration", "system_notices", "show_stats", "combat", "ops", "memory_note", "awaiting"],
+  required: ["beats", "present", "ooc_reply", "system_notices", "show_stats", "combat", "ops", "memory_note", "awaiting"],
   properties: {
-    narration: { type: "string", description: "The scene, in the player's language. NPC dialogue as lines of the form  Name: \"...\" . Never the player character's voluntary words, choices or thoughts." },
+    beats: { type: "string", description: "Factual outline of what happens this turn, in order, for the Narrator to write up. Include the outcome of the player's attempt, what NPCs do, and what they say (exact lines in quotes when the wording matters, otherwise the gist). No prose styling. Never the player character's voluntary words, choices or thoughts." },
+    present: {
+      type: "array",
+      description: "Characters (not the player) who are present or speak this turn.",
+      items: {
+        type: "object", additionalProperties: false,
+        required: ["name", "label", "voice"],
+        properties: {
+          name: { type: "string", description: "Exact NPC name as recorded in state, or a short descriptive tag if unnamed (e.g. 'Scarred swordsman')." },
+          label: { type: "string", description: "How the PLAYER refers to them right now: their name if the player knows it, otherwise a short description." },
+          voice: { type: "string", description: "A few words on how they speak (curt, nervous, formal, drawling...)." }
+        }
+      }
+    },
+    ooc_reply: { type: "string", description: "Out-of-character answer to the player if they asked the GM something OOC, else empty." },
     system_notices: { type: "array", items: { type: "string" }, description: "Short game-system notifications (enemy defeated, EXP, item acquired). Empty when nothing game-mechanical happened." },
     show_stats: { type: "boolean", description: "True only during combat or when vital stats changed meaningfully." },
     combat: {
@@ -70,6 +84,27 @@ export const TURN_SCHEMA = {
     ops: { type: "array", items: op },
     memory_note: { type: "string", description: "One line for the long-term event log if something important happened this turn, else empty." },
     awaiting: { type: "string", description: "Very short note of what the world is waiting on from the player (e.g. 'The guard awaits your answer'). Empty if nothing specific." }
+  }
+};
+
+export const NARRATE_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["segments"],
+  properties: {
+    segments: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["type", "speaker", "text"],
+        properties: {
+          type: { type: "string", enum: ["narration", "dialogue"] },
+          speaker: { type: "string", description: "For dialogue: the speaker exactly as given in PRESENT (use their label). Empty for narration." },
+          text: { type: "string", description: "Narration: one paragraph of prose. Dialogue: only the spoken words, without quotation marks or speaker tags; brief action beats belong in a separate narration segment." }
+        }
+      }
+    }
   }
 };
 
