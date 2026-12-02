@@ -1,0 +1,16 @@
+{
+  "name": "eternal-realms",
+  "private": true,
+  "type": "module",
+  "description": "Eternal Realms: an AI Game Master text RPG",
+  "scripts": {
+    "dev": "wrangler pages dev site",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0"
+  },
+  "devDependencies": {
+    "wrangler": "3.99.0"
+  }
+}

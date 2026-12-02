@@ -1,0 +1,140 @@
+// Small DOM helpers shared by all screens.
+
+export function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "html") el.innerHTML = v;
+    else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), v);
+    else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
+    else if (k in el && typeof v !== "string") el[k] = v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat(Infinity)) {
+    if (kid == null || kid === false) continue;
+    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+
+export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function inline(s) {
+  return esc(s)
+    .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+    .replace(/(^|[^*])\*(?!\s)(.+?)\*(?!\*)/g, "$1<i>$2</i>")
+    .replace(/(^|\s)_(?!\s)(.+?)_(?=\s|$|[.,!?;:])/g, "$1<i>$2</i>");
+}
+
+// Turns GM narration into HTML: paragraphs, NPC dialogue lines ( Name: "..." ), OOC notes.
+export function renderNarration(text) {
+  const out = [];
+  const paras = String(text || "").replace(/\r/g, "").split(/\n{2,}|\n(?=[^\n]{1,60}:\s*["“])/);
+  for (let p of paras) {
+    p = p.trim();
+    if (!p) continue;
+    const m = /^([^\n:"“]{1,60}):\s*(["“][\s\S]*)$/.exec(p);
+    if (m) {
+      out.push(`<div class="dl"><span class="who">${esc(m[1].trim())}</span><span class="say">${inline(m[2]).replace(/\n/g, "<br>")}</span></div>`);
+    } else if (/^\(GM\)/.test(p)) {
+      out.push(`<p class="ooc">${inline(p).replace(/\n/g, "<br>")}</p>`);
+    } else {
+      out.push(`<p>${inline(p).replace(/\n/g, "<br>")}</p>`);
+    }
+  }
+  return out.join("");
+}
+
+export function toast(msg, ms = 2600) {
+  const t = h("div", { class: "toast", role: "status" }, msg);
+  document.body.append(t);
+  setTimeout(() => t.remove(), ms);
+}
+
+export function modal(build, { wide = false } = {}) {
+  return new Promise((resolve) => {
+    const close = (v) => { back.remove(); document.removeEventListener("keydown", onKey); resolve(v); };
+    const box = h("div", { class: "modal", role: "dialog", "aria-modal": "true", style: wide ? { maxWidth: "760px" } : null });
+    const back = h("div", { class: "modal-back", onclick: (e) => { if (e.target === back) close(undefined); } }, box);
+    const onKey = (e) => { if (e.key === "Escape") close(undefined); };
+    document.addEventListener("keydown", onKey);
+    box.append(...[].concat(build(close)));
+    document.body.append(back);
+    const f = box.querySelector("input, textarea, select, button.primary");
+    f?.focus();
+  });
+}
+
+export function confirmBox(title, body, okLabel = "Confirm", danger = false) {
+  return modal((close) => [
+    h("h3", {}, title), h("p", { class: "muted" }, body),
+    h("div", { class: "row", style: { justifyContent: "flex-end" } },
+      h("button", { class: "btn ghost", onclick: () => close(false) }, "Cancel"),
+      h("button", { class: `btn ${danger ? "danger" : "primary"}`, onclick: () => close(true) }, okLabel)),
+  ]);
+}
+
+export function promptBox(title, label, value = "", okLabel = "OK") {
+  return modal((close) => {
+    const inp = h("input", { type: "text", value });
+    const ok = () => close(inp.value.trim());
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") ok(); });
+    return [h("h3", {}, title), h("label", { class: "f" }, label, inp), h("div", { class: "spacer" }),
+      h("div", { class: "row", style: { justifyContent: "flex-end" } },
+        h("button", { class: "btn ghost", onclick: () => close(null) }, "Cancel"),
+        h("button", { class: "btn primary", onclick: ok }, okLabel))];
+  });
+}
+
+export function download(filename, text, type = "application/json") {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = h("a", { href: url, download: filename });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+export function pickFile(accept) {
+  return new Promise((resolve) => {
+    const inp = h("input", { type: "file", accept, style: { display: "none" } });
+    inp.addEventListener("change", () => { resolve(inp.files[0] || null); inp.remove(); });
+    document.body.append(inp); inp.click();
+  });
+}
+
+export function readFileText(file) {
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsText(file); });
+}
+
+// Shrinks an uploaded image to a small square portrait data URL.
+export function imageToPortrait(file, size = 256) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const cv = document.createElement("canvas"); cv.width = cv.height = size;
+      const s = Math.min(img.width, img.height);
+      cv.getContext("2d").drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, size, size);
+      URL.revokeObjectURL(img.src);
+      resolve(cv.toDataURL("image/jpeg", 0.85));
+    };
+    img.onerror = () => reject(new Error("Not an image"));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+export function bar(label, cur, max, cls = "") {
+  const pct = max > 0 ? Math.max(0, Math.min(100, (cur / max) * 100)) : 0;
+  return h("div", { class: `bar ${cls}` },
+    h("div", { class: "lbl" }, h("span", {}, label), h("span", {}, `${fmtN(cur)}/${fmtN(max)}`)),
+    h("div", { class: "track" }, h("div", { class: "fill", style: { width: `${pct}%` } })));
+}
+export const fmtN = (n) => (Number.isInteger(n) ? n.toLocaleString("en-US") : (Math.round(n * 100) / 100).toLocaleString("en-US"));
+export const barClass = (k) => (/^(hp|health)$/i.test(k) ? "hp" : /^(mp|mana|qi|power)$/i.test(k) ? "mp" : /^(sp|stamina|energy)$/i.test(k) ? "sp" : "");
+
+export function ago(ts) {
+  const s = Math.floor((Date.now() - ts) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return new Date(ts).toLocaleDateString();
+}
