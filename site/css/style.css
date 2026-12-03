@@ -469,3 +469,7 @@ button.ai-badge:hover { color: var(--text); border-color: #e0b44a; }
   .genre-grid { grid-template-columns: 1fr 1fr; }
   .genre .gb { display: none; }
 }
+.keyart { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 60% 50%; opacity: 0; transition: opacity 1.2s ease; }
+.keyart.on { opacity: 1; animation: kenburns 40s ease-in-out infinite alternate; }
+@keyframes kenburns { from { transform: scale(1.02); } to { transform: scale(1.09) translate(-1%, -1%); } }
+@media (prefers-reduced-motion: reduce) { .keyart.on { animation: none; } }

@@ -86,6 +86,9 @@ class App {
           this.campBadge(c, 34), h("span", { class: "rc-text" }, h("span", { class: "rc-t" }, c.title), h("span", { class: "rc-s" }, ago(c.updated))))))) : null);
     const canvas = h("canvas", { class: "embers" });
     const art = scene("fantasy", { variant: "hero", seed: 11, stars: 140 });
+    // Painted key art over the drawn scene; if it fails to load, the drawn scene stays.
+    const key = h("img", { class: "keyart", src: "/img/keyart.webp", alt: "", decoding: "async", onload: () => key.classList.add("on"), onerror: () => key.remove() });
+    art.append(key);
     const s = h("div", { class: "screen menu-screen" }, art, canvas, h("div", { class: "vignette" }),
       h("div", { class: "menu-layout" },
         h("div", { class: "menu-main" },
