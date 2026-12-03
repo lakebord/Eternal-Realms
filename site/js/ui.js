@@ -47,14 +47,22 @@ export function renderNarration(text) {
 }
 
 export function toast(msg, ms = 2600) {
+  document.querySelectorAll(".toast").forEach((x) => x.remove());
   const t = h("div", { class: "toast", role: "status" }, msg);
   document.body.append(t);
-  setTimeout(() => t.remove(), ms);
+  setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 250); }, ms);
 }
 
 export function modal(build, { wide = false, cls = "" } = {}) {
   return new Promise((resolve) => {
-    const close = (v) => { back.remove(); document.removeEventListener("keydown", onKey); resolve(v); };
+    let closed = false;
+    const close = (v) => {
+      if (closed) return; closed = true;
+      document.removeEventListener("keydown", onKey);
+      back.classList.add("closing");
+      setTimeout(() => back.remove(), 160);
+      resolve(v);
+    };
     const box = h("div", { class: `modal ${cls}`, role: "dialog", "aria-modal": "true", style: wide ? { maxWidth: "760px" } : null });
     const back = h("div", { class: "modal-back", onclick: (e) => { if (e.target === back) close(undefined); } }, box);
     const onKey = (e) => { if (e.key === "Escape") close(undefined); };

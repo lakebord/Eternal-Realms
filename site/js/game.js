@@ -72,11 +72,11 @@ export class Game {
     this.panelEl = h("div", { class: "panel" });
     this.side = h("aside", { class: `side ${this.sideOpen ? "" : "closed"}` },
       h("div", { class: "row", style: { padding: "8px 8px 0", justifyContent: "flex-end" } },
-        h("button", { class: "icon-btn close-side", "aria-label": "Close panels", onclick: () => this.toggleSide(false) }, "✕")),
+        h("button", { class: "icon-btn close-side", "aria-label": "Close panels", onclick: () => this.toggleSide(false) }, icon("close", 18))),
       this.tabsEl, this.panelEl);
     const theme = document.body.dataset.theme;
     root.replaceChildren(h("div", { class: "game" }, h("div", { class: "backdrop game-backdrop" }, scene(theme, { seed: (this.c.id || "x").length + 5, stars: 50, moon: false, paint: true })),
-      h("div", { class: "game-main" }, top, this.story, composer), this.side));
+      h("div", { class: "game-main" }, top, this.story, composer), this.scrim = h("div", { class: `scrim ${this.sideOpen ? "on" : ""}`, onclick: () => this.toggleSide(false) }), this.side));
     this.renderAll();
     if (this.c.log.length === 0) this.begin();
     else setTimeout(() => this.input.focus(), 50);
@@ -86,6 +86,7 @@ export class Game {
   toggleSide(force) {
     this.sideOpen = force ?? !this.sideOpen;
     this.side.classList.toggle("closed", !this.sideOpen);
+    this.scrim?.classList.toggle("on", this.sideOpen);
     if (this.sideOpen) this.renderPanel();
   }
   openTab(tab) { this.tab = tab; this.toggleSide(true); this.renderPanel(); }
@@ -534,7 +535,7 @@ export class Game {
   panel_character() {
     const c = this.c, P = c.player;
     const portrait = h("button", { class: "portrait", title: "Change portrait", onclick: () => this.uploadPortrait(), style: { cursor: "pointer" } },
-      P.portrait ? h("img", { src: P.portrait, alt: P.name }) : (P.name || "?")[0].toUpperCase());
+      P.portrait ? h("img", { src: P.portrait, alt: P.name }) : initials(P.name || "?"));
     const ident = (o) => h("dl", { class: "kv" }, Object.entries(o).filter(([, v]) => v).map(([k, v]) => [h("dt", {}, k), h("dd", {}, String(v))]));
     return [
       h("div", { class: "row", style: { alignItems: "flex-start", marginBottom: "12px" } }, portrait,

@@ -48,6 +48,14 @@ class App {
     s.scrollTop = 0;
     return s;
   }
+  // Swap the page backdrop to another theme (the painting fades in over the old one).
+  setBackdrop(theme) {
+    const bd = this.root.querySelector(".screen > .backdrop");
+    if (!bd || bd.dataset.t === theme) return;
+    bd.dataset.t = theme;
+    document.body.dataset.theme = theme;
+    bd.replaceChildren(scene(theme, { seed: 3, stars: 60, moon: false, paint: true }));
+  }
   back(label = "Main menu", fn = () => this.menu()) { return h("button", { class: "btn ghost sm back-btn", onclick: fn }, icon("back", 16), label); }
   // Consistent header for every sub-screen: back button, title with ornament, subtitle, optional actions.
   pageHead(title, sub, { back = this.back(), actions = [], ico = "sparkle" } = {}) {
@@ -178,6 +186,7 @@ class App {
       if (!st.progression) st.progression = mech.progression;
       if (st.supernatural == null) st.supernatural = mech.supernatural;
       const body = [this.stepGenres, this.stepWorld, this.stepCharacter, this.stepReview][st.step].call(this, st, render, worlds);
+      if (this.settings.theme === "auto") this.setBackdrop(st.genres.length ? GENRE_BY_ID[st.genres[0]]?.theme || "fantasy" : "fantasy");
       wrap.replaceChildren(...[
         this.pageHead("New Campaign", ["Choose the genres that shape your world.", "Set the world's laws and how you want to play.", "Write your character in your own words.", "Tune the numbers, then begin."][st.step], { ico: "quill" }),
         h("div", { class: "progress" }, h("div", { class: "progress-fill", style: { width: `${((st.step + 1) / steps.length) * 100}%` } })),
@@ -206,14 +215,20 @@ class App {
         h("span", { class: "g-art" }, emblem(g.id, 44), h("span", { class: "g-check" }, "✓")),
         h("span", { class: "g-text" }, h("span", { class: "gn" }, g.name), h("span", { class: "gb" }, g.blurb))))),
       h("div", { class: "spacer" }),
-      h("label", { class: "f" }, st.genres.includes("custom") ? "Describe your universe, premise or power system (required for Custom Universe)" : "Premise or twist (optional)",
+      h("label", { class: "f card" }, st.genres.includes("custom") ? "Describe your universe, premise or power system (required for Custom Universe)" : "Premise or twist (optional)",
         h("textarea", { rows: 4, value: st.customPremise, oninput: (e) => (st.customPremise = e.target.value),
           placeholder: "e.g. A modern world where overnight everyone's wealth was divided by one million, except my bank balance, and nobody remembers the old economy." }))];
   }
 
+  // A titled card that groups related form fields.
+  sec(ico, title, sub, ...kids) {
+    return h("section", { class: "card form-sec" }, h("h3", { class: "card-h" }, icon(ico, 18), title), sub ? h("p", { class: "muted small sec-sub" }, sub) : null,
+      h("div", { class: "form-stack" }, ...kids.flat(Infinity).filter((k) => k != null && k !== false)));
+  }
+
   stepWorld(st, render, worlds) {
     const world = worlds.find((w) => w.id === st.worldId);
-    const fields = [
+    return [this.sec("globe", "The world", "Leave anything empty and the Game Master will invent something fitting.",
       worlds.length ? h("label", { class: "f" }, "Start from a world you created",
         h("select", { onchange: (e) => { st.worldId = e.target.value; render(); } },
           h("option", { value: "" }, "— New world for this campaign —"), worlds.map((w) => h("option", { value: w.id, selected: w.id === st.worldId }, w.name || "Untitled world")))) : null,
@@ -226,19 +241,16 @@ class App {
       h("label", { class: "f" }, "World laws & campaign rules, one per line (canon)",
         h("textarea", { rows: 3, value: st.world.rules, oninput: (e) => (st.world.rules = e.target.value), placeholder: "Magic requires spoken words.\nThe dead cannot be resurrected.\nMy true class must never be revealed unless I choose." })),
       h("label", { class: "f" }, "Opening scenario (optional)", h("input", { type: "text", value: st.world.startScenario, oninput: (e) => (st.world.startScenario = e.target.value), placeholder: "e.g. I wake up in a stranger's cart with no memory of last night" })),
-      !world ? h("label", { class: "f" }, "Secret lore only the GM knows (optional)", h("textarea", { rows: 2, value: st.world.secretLore, oninput: (e) => (st.world.secretLore = e.target.value) })) : null,
-      h("h3", { style: { marginTop: "18px" } }, "Playstyle"),
-      h("div", { class: "grid g2" }, MODES.map((m) => h("button", { class: `genre ${st.mode === m.id ? "on" : ""}`, onclick: () => { st.mode = m.id; render(); } }, h("span", { class: "gn" }, m.name), h("span", { class: "gb" }, m.desc)))),
-      h("div", { class: "spacer" }),
-      h("label", { class: "f" }, "Notes on difficulty or rules (optional)", h("input", { type: "text", value: st.modeNotes, oninput: (e) => (st.modeNotes = e.target.value), placeholder: "e.g. Permadeath. Or: unlimited mana, but the world doesn't know it." })),
-      h("h3", { style: { marginTop: "18px" } }, "Mechanics"),
+      !world ? h("label", { class: "f" }, "Secret lore only the GM knows (optional)", h("textarea", { rows: 2, value: st.world.secretLore, oninput: (e) => (st.world.secretLore = e.target.value) })) : null),
+      this.sec("crown", "Playstyle", "How generous or harsh the world is.",
+      h("div", { class: "mode-grid" }, MODES.map((m) => h("button", { class: `mode-card ${st.mode === m.id ? "on" : ""}`, "aria-pressed": String(st.mode === m.id), onclick: () => { st.mode = m.id; render(); } }, h("span", { class: "gn" }, m.name), h("span", { class: "gb" }, m.desc)))),
+      h("label", { class: "f" }, "Notes on difficulty or rules (optional)", h("input", { type: "text", value: st.modeNotes, oninput: (e) => (st.modeNotes = e.target.value), placeholder: "e.g. Permadeath. Or: unlimited mana, but the world doesn't know it." }))),
+      this.sec("gear", "Mechanics", null,
       h("div", { class: "grid g2" },
         h("label", { class: "f" }, "Progression", h("select", { onchange: (e) => { st.progression = e.target.value; st.resources = null; st.attributes = null; } },
           [["levels", "Levels & EXP"], ["realms", "Cultivation realms"], ["none", "No levels (realistic growth)"]].map(([v, n]) => h("option", { value: v, selected: st.progression === v }, n)))),
-        h("label", { class: "f inline", style: { marginTop: "22px" } }, h("input", { type: "checkbox", checked: st.supernatural, onchange: (e) => (st.supernatural = e.target.checked) }), "Magic, powers or the supernatural exist")),
-      this.ai && !world ? h("label", { class: "f inline", style: { marginTop: "12px" } }, h("input", { type: "checkbox", checked: st.expandWorld, onchange: (e) => (st.expandWorld = e.target.checked) }), "Let the Game Master build out the world (factions, people, places) before the first scene") : null,
-    ];
-    return fields;
+        h("label", { class: "f inline check-cell" }, h("input", { type: "checkbox", checked: st.supernatural, onchange: (e) => (st.supernatural = e.target.checked) }), "Magic, powers or the supernatural exist")),
+      this.ai && !world ? h("label", { class: "f inline" }, h("input", { type: "checkbox", checked: st.expandWorld, onchange: (e) => (st.expandWorld = e.target.checked) }), "Let the Game Master build out the world (factions, people, places) before the first scene") : null)];
   }
 
   stepCharacter(st, render) {
@@ -250,32 +262,30 @@ class App {
       h("input", { type: "text", value: a.name, placeholder: "Name", oninput: (e) => (a.name = e.target.value) }),
       h("textarea", { rows: 2, value: a.desc, placeholder: "Effect, requirements, limits, cost", oninput: (e) => (a.desc = e.target.value) }),
       h("label", { class: "f inline small" }, h("input", { type: "checkbox", checked: a.secret, onchange: (e) => (a.secret = e.target.checked) }), "secret"),
-      h("button", { class: "icon-btn", "aria-label": "Remove ability", onclick: () => { st.abilities.splice(i, 1); renderAb(); } }, "✕"))));
+      h("button", { class: "icon-btn danger", "aria-label": "Remove ability", onclick: () => { st.abilities.splice(i, 1); renderAb(); } }, icon("close", 16)))));
     renderAb();
     const pubFields = ["Name", "Class", "Level", "Rank", "Occupation"];
-    return [h("p", { class: "muted" }, "Everything is free text. Be anyone: a weak commoner, a noble, an ordinary office worker, a reincarnated dragon, a secretly overpowered wanderer."),
-      h("div", { class: "row" }, h("button", { class: "btn sm", onclick: () => this.pickArchived(st, render) }, "Use an archived character"),
-        h("button", { class: "btn sm", onclick: async () => { const fl = await pickFile("image/*"); if (fl) { try { P.portrait = await imageToPortrait(fl); toast("Portrait added."); render(); } catch { toast("Not an image."); } } } }, P.portrait ? "Change portrait" : "Add portrait"),
-        P.portrait ? h("img", { src: P.portrait, alt: "", style: { width: "40px", height: "40px", borderRadius: "8px" } }) : null),
-      h("div", { class: "spacer" }),
-      h("div", { class: "grid g3" }, f("Name *", "name"), f("Age", "age"), f("Gender", "gender"), f("Race / species", "race", "Human, elf, android…"),
+    const pickPortrait = async () => { const fl = await pickFile("image/*"); if (fl) { try { P.portrait = await imageToPortrait(fl); toast("Portrait added."); render(); } catch { toast("Not an image."); } } };
+    return [this.sec("person", "Who you are", "Everything is free text. Be anyone: a weak commoner, a noble, an office worker, a reincarnated dragon, a secretly overpowered wanderer.",
+      h("div", { class: "char-head" },
+        h("button", { class: "portrait portrait-pick", title: P.portrait ? "Change portrait" : "Add portrait", onclick: pickPortrait }, P.portrait ? h("img", { src: P.portrait, alt: "" }) : h("span", { class: "pp-add" }, icon("plus", 22), h("span", {}, "Portrait"))),
+        h("div", { class: "grow" }, f("Name *", "name"), h("button", { class: "btn sm ghost", style: { marginTop: "8px" }, onclick: () => this.pickArchived(st, render) }, icon("books", 15), "Use an archived character"))),
+      h("div", { class: "grid g3" }, f("Age", "age"), f("Gender", "gender"), f("Race / species", "race", "Human, elf, android…"),
         f("Occupation", "occupation"), f("Class", "cls", "Anything: Swordsman, Accountant, Ancient Enchanter…"), f("Social status", "social", "Peasant, noble, middle class…"),
-        st.progression === "levels" ? f("Starting level", "level", "1", "number") : null, st.progression === "realms" ? f("Cultivation realm", "realm", "Body Tempering, 1st layer") : null),
-      h("div", { class: "spacer" }),
-      ta("Appearance", "appearance"), ta("Background", "background"), ta("Personal history", "history", "", 3),
+        st.progression === "levels" ? f("Starting level", "level", "1", "number") : null, st.progression === "realms" ? f("Cultivation realm", "realm", "Body Tempering, 1st layer") : null)),
+      this.sec("scroll", "Your story", null, ta("Appearance", "appearance"), ta("Background", "background"), ta("Personal history", "history", "", 3)),
+      this.sec("bag", "Starting out", null,
       h("div", { class: "grid g2" },
         h("label", { class: "f" }, "Starting location", h("input", { type: "text", value: st.startLocation, placeholder: "Leave empty to let the GM choose", oninput: (e) => (st.startLocation = e.target.value) })),
         h("div", { class: "row" },
           h("label", { class: "f grow" }, "Starting wealth", h("input", { type: "number", value: st.wealth, oninput: (e) => (st.wealth = Number(e.target.value) || 0) })),
           h("label", { class: "f grow" }, "Currency", h("input", { type: "text", value: st.currencyName, oninput: (e) => (st.currencyName = e.target.value) })))),
-      h("label", { class: "f" }, "Starting equipment, one item per line", h("textarea", { rows: 3, value: st.equipment, oninput: (e) => (st.equipment = e.target.value), placeholder: "Worn longsword\nTraveller's cloak\nSmartphone (cracked screen)" })),
-      h("h3", { style: { marginTop: "16px" } }, "Special & secret abilities"),
-      h("p", { class: "muted small" }, "Define them exactly as you want them. Mark hidden ones as secret. Leave empty if your character has none."),
-      ab, h("button", { class: "btn sm", onclick: () => { st.abilities.push({ name: "", desc: "", secret: false }); renderAb(); } }, "+ Add ability"),
-      h("h3", { style: { marginTop: "16px" } }, "Public identity (optional)"),
-      h("p", { class: "muted small" }, "What the world believes, if it differs from the truth. Example: public class Swordsman, level 12, while your real class is Ancient Enchanter."),
+      h("label", { class: "f" }, "Starting equipment, one item per line", h("textarea", { rows: 3, value: st.equipment, oninput: (e) => (st.equipment = e.target.value), placeholder: "Worn longsword\nTraveller's cloak\nSmartphone (cracked screen)" }))),
+      this.sec("sparkle", "Special & secret abilities", "Define them exactly as you want them. Mark hidden ones as secret. Leave empty if your character has none.",
+      ab, h("div", {}, h("button", { class: "btn sm", onclick: () => { st.abilities.push({ name: "", desc: "", secret: false }); renderAb(); } }, icon("plus", 15), "Add ability"))),
+      this.sec("edit", "Public identity (optional)", "What the world believes, if it differs from the truth. Example: public class Swordsman, level 12, while your real class is Ancient Enchanter.",
       h("div", { class: "grid g3" }, pubFields.map((k) => h("label", { class: "f" }, `Public ${k.toLowerCase()}`, h("input", { type: "text", value: st.publicIdentity[k] || "", oninput: (e) => { if (e.target.value.trim()) st.publicIdentity[k] = e.target.value; else delete st.publicIdentity[k]; } })))),
-      ta("Secret notes for the GM", "secretNotes", "Things the world must not know, or how your secrets work", 2)];
+      ta("Secret notes for the GM", "secretNotes", "Things the world must not know, or how your secrets work", 2))];
   }
 
   stepReview(st) {
@@ -289,8 +299,8 @@ class App {
       const draw = () => box.replaceChildren(...list.map((x, i) => h("div", { class: "row", style: { marginBottom: "6px" } },
         h("input", { type: "text", value: x.k, style: { flex: 2 }, oninput: (e) => (x.k = e.target.value) }),
         h("input", { type: "number", value: x.v, style: { flex: 1 }, oninput: (e) => (x.v = Number(e.target.value) || 0) }),
-        h("button", { class: "icon-btn", "aria-label": "Remove", onclick: () => { list.splice(i, 1); draw(); } }, "✕"))),
-        h("button", { class: "btn sm", onclick: () => { list.push({ k: "", v: 10 }); draw(); } }, `+ Add ${label}`));
+        h("button", { class: "icon-btn", "aria-label": "Remove", onclick: () => { list.splice(i, 1); draw(); } }, icon("close", 16)))),
+        h("button", { class: "btn sm", onclick: () => { list.push({ k: "", v: 10 }); draw(); } }, icon("plus", 15), `Add ${label}`));
       draw(); return box;
     };
     const P = st.player;
@@ -535,7 +545,7 @@ class App {
         h("div", { class: "grow" }, h("div", { class: "t" }, x.name || "Untitled"), h("div", { class: "s" }, genreNames(x.genres || []) || "—")),
         h("button", { class: "btn sm", onclick: () => this.worldCreator(x) }, "Edit"),
         h("button", { class: "btn sm primary", onclick: () => this.newCampaign({ genres: x.genres, worldId: x.id }) }, "Start campaign"),
-        h("button", { class: "icon-btn", "aria-label": "Delete world", onclick: async () => { if (await confirmBox("Delete world?", x.name || "Untitled", "Delete", true)) { await store.del("worlds", x.id); this.worldCreator(); } } }, "✕")))) : null,
+        h("button", { class: "icon-btn", "aria-label": "Delete world", onclick: async () => { if (await confirmBox("Delete world?", x.name || "Untitled", "Delete", true)) { await store.del("worlds", x.id); this.worldCreator(); } } }, icon("trash", 17))))) : null,
       h("div", { class: "spacer" }),
       h("div", { class: "card" }, h("h3", {}, editing ? `Editing: ${w.name || "Untitled"}` : "New world"),
         h("label", { class: "f" }, "World name", h("input", { type: "text", value: w.name, oninput: (e) => (w.name = e.target.value) })), h("div", { class: "spacer" }),
