@@ -45,6 +45,7 @@ An AI-powered text RPG. Pick any genre (or several), build a character and a wor
   - Export and import campaigns as portable `.erc.json` files.
   - Everything is stored in the browser (IndexedDB), and each campaign is fully independent.
 - **Demo Mode:** when no AI is connected, the game says so clearly and uses a small template narrator, so the interface still works. Demo Mode doesn't pretend to understand what you type.
+- **Artwork:** the title screen, genre emblems, icons and per-genre landscape backdrops are drawn in code (SVG and canvas), so they stay sharp at any size and need no downloads.
 - **Illustrations:** no image-generation service is wired in yet. `/photo` says so honestly and lets you upload a portrait instead.
 
 ## Layout
@@ -60,6 +61,7 @@ site/            game client (static: HTML, CSS, ES modules)
   js/store.js    IndexedDB storage
   js/genres.js   genres, modes and mechanics
   js/demo.js     offline Demo Mode narrator
+  js/art.js      artwork drawn in code: landscapes, genre emblems, icons, embers
 functions/       Cloudflare Pages Functions (backend)
   api/gm.js      POST /api/gm: Game Master, Narrator, world simulation, summaries (Claude, structured outputs, streamed NDJSON)
   api/status.js  GET /api/status: whether an AI provider is configured

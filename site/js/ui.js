@@ -52,10 +52,10 @@ export function toast(msg, ms = 2600) {
   setTimeout(() => t.remove(), ms);
 }
 
-export function modal(build, { wide = false } = {}) {
+export function modal(build, { wide = false, cls = "" } = {}) {
   return new Promise((resolve) => {
     const close = (v) => { back.remove(); document.removeEventListener("keydown", onKey); resolve(v); };
-    const box = h("div", { class: "modal", role: "dialog", "aria-modal": "true", style: wide ? { maxWidth: "760px" } : null });
+    const box = h("div", { class: `modal ${cls}`, role: "dialog", "aria-modal": "true", style: wide ? { maxWidth: "760px" } : null });
     const back = h("div", { class: "modal-back", onclick: (e) => { if (e.target === back) close(undefined); } }, box);
     const onKey = (e) => { if (e.key === "Escape") close(undefined); };
     document.addEventListener("keydown", onKey);

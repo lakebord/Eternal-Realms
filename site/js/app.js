@@ -1,6 +1,7 @@
 // App shell: main menu, campaign creation, world creator, library, archives, settings.
 
-import { h, toast, modal, confirmBox, promptBox, download, pickFile, readFileText, imageToPortrait, ago } from "./ui.js";
+import { h, toast, modal, confirmBox, promptBox, download, pickFile, readFileText, imageToPortrait, ago, initials } from "./ui.js";
+import { icon, emblem, scene, embers, ornament, GENRE_COLORS } from "./art.js";
 import { GENRES, GENRE_BY_ID, MODES, mechanicsFor, genreNames } from "./genres.js";
 import { newCampaign, clone, uid, migrate, clockLabel } from "./state.js";
 import { applyOps } from "./rules.js";
@@ -39,38 +40,104 @@ class App {
 
   screen(...kids) {
     this.game = null;
-    document.body.dataset.theme = this.settings.theme !== "auto" ? this.settings.theme : "fantasy";
-    const s = h("div", { class: "screen" }, h("div", { class: "wrap" }, ...kids));
+    this.stopFx?.();
+    const theme = this.settings.theme !== "auto" ? this.settings.theme : "fantasy";
+    document.body.dataset.theme = theme;
+    const s = h("div", { class: "screen" }, h("div", { class: "backdrop" }, scene(theme, { seed: 3, stars: 60, moon: false })), h("div", { class: "wrap" }, ...kids));
     this.root.replaceChildren(s);
     s.scrollTop = 0;
     return s;
   }
-  back(label = "← Main menu") { return h("button", { class: "btn ghost sm", onclick: () => this.menu() }, label); }
+  back(label = "Main menu", fn = () => this.menu()) { return h("button", { class: "btn ghost sm back-btn", onclick: fn }, icon("back", 16), label); }
+  // Consistent header for every sub-screen: back button, title with ornament, subtitle, optional actions.
+  pageHead(title, sub, { back = this.back(), actions = [], ico = "sparkle" } = {}) {
+    return h("header", { class: "page-head" },
+      h("div", { class: "page-bar" }, back, h("div", { class: "row" }, ...actions)),
+      h("div", { class: "page-title" }, h("span", { class: "page-ico" }, icon(ico, 26)), h("div", {}, h("h1", {}, title), sub ? h("p", { class: "muted" }, sub) : null)),
+      ornament());
+  }
 
   // ------------------------------------------------------------------ main menu
   async menu() {
     this.game = null;
+    this.stopFx?.();
     document.body.dataset.theme = this.settings.theme !== "auto" ? this.settings.theme : "fantasy";
     const campaigns = (await store.all("campaigns")).sort((a, b) => b.updated - a.updated);
     const latest = campaigns[0];
     const badge = this.ai
       ? h("div", { class: "ai-badge on" }, h("span", { class: "dot" }), this.status.server_key ? "AI Game Master connected" : "AI connected with your key")
-      : h("div", { class: "ai-badge demo" }, h("span", { class: "dot" }), this.status.reachable ? "No AI connected · Demo Mode" : "Offline · Demo Mode");
-    const s = h("div", { class: "screen menu-screen" }, h("div", { class: "menu" },
-      h("h1", { class: "logo" }, "Eternal Realms"),
-      h("p", { class: "tagline" }, "Any world. Any life. Your choices alone."),
-      h("button", { class: "btn primary", onclick: () => this.newCampaign() }, "New Campaign"),
-      h("button", { class: "btn", disabled: !latest, onclick: () => latest && this.play(latest) }, latest ? `Continue: ${latest.title}` : "Continue Campaign"),
-      h("button", { class: "btn", onclick: () => this.loadScreen() }, "Load Campaign"),
-      h("button", { class: "btn", onclick: () => this.worldCreator() }, "Custom World Creator"),
-      h("button", { class: "btn", onclick: () => this.library() }, "Campaign Library"),
-      h("button", { class: "btn", onclick: () => this.archives() }, "Character Archives"),
-      h("button", { class: "btn", onclick: () => this.settingsScreen() }, "Settings"),
-      badge));
+      : h("button", { class: "ai-badge demo", onclick: () => this.settingsScreen() }, h("span", { class: "dot" }), this.status.reachable ? "No AI connected · Demo Mode" : "Offline · Demo Mode");
+    const item = (ico, label, desc, fn, opts = {}) => h("button", { class: `menu-item ${opts.primary ? "primary" : ""}`, disabled: !!opts.disabled, onclick: fn },
+      h("span", { class: "mi-ico" }, icon(ico, 22)), h("span", { class: "mi-text" }, h("span", { class: "mi-label" }, label), h("span", { class: "mi-desc" }, desc)));
+    const nav = h("nav", { class: "menu-nav", "aria-label": "Main menu" },
+      item("plus", "New Campaign", "Pick genres, build a character, begin", () => this.newCampaign(), { primary: true }),
+      item("continue", "Continue", latest ? latest.title : "No campaign yet", () => latest && this.play(latest), { disabled: !latest }),
+      item("folder", "Load Campaign", "Saves, branches and imports", () => this.loadScreen()),
+      item("globe", "World Creator", "Design a world of your own", () => this.worldCreator()),
+      item("books", "Campaign Library", `${campaigns.length} campaign${campaigns.length === 1 ? "" : "s"}`, () => this.library()),
+      item("person", "Character Archives", "Every hero you've played", () => this.archives()),
+      item("gear", "Settings", "AI connection, display, data", () => this.settingsScreen()));
+    const side = h("div", { class: "menu-side" },
+      latest ? this.continueCard(latest) : h("div", { class: "welcome-card" }, h("h3", {}, "Your first story awaits"),
+        h("p", { class: "muted" }, "Combine any of 20 genres, write your character in your own words, and an AI Game Master runs the world. Your character's words and choices are always yours alone."),
+        h("div", { class: "emblem-row" }, ["classic-fantasy", "cyberpunk", "cultivation", "vrmmorpg", "horror", "scifi"].map((g) => emblem(g, 30)))),
+      campaigns.length > 1 ? h("div", { class: "recent" }, h("div", { class: "recent-h" }, "Recent"),
+        h("div", { class: "recent-row" }, campaigns.slice(1, 4).map((c) => h("button", { class: "recent-card", onclick: () => this.play(c) },
+          this.campBadge(c, 34), h("span", { class: "rc-text" }, h("span", { class: "rc-t" }, c.title), h("span", { class: "rc-s" }, ago(c.updated))))))) : null);
+    const canvas = h("canvas", { class: "embers" });
+    const art = scene("fantasy", { variant: "hero", seed: 11, stars: 140 });
+    const s = h("div", { class: "screen menu-screen" }, art, canvas, h("div", { class: "vignette" }),
+      h("div", { class: "menu-layout" },
+        h("div", { class: "menu-main" },
+          h("div", { class: "brand" }, h("div", { class: "brand-kicker" }, "An AI text RPG"), h("h1", { class: "logo" }, "Eternal Realms"), ornament(), h("p", { class: "tagline" }, "Any world. Any life. Your choices alone.")),
+          nav, badge),
+        side));
     this.root.replaceChildren(s);
+    const stopEmbers = embers(canvas, "#f0c27a");
+    const onMove = (e) => { const x = e.clientX / innerWidth - 0.5, y = e.clientY / innerHeight - 0.5; s.style.setProperty("--px", x.toFixed(3)); s.style.setProperty("--py", y.toFixed(3)); };
+    s.addEventListener("pointermove", onMove);
+    this.stopFx = () => { stopEmbers(); this.stopFx = null; };
+  }
+
+  lastScene(c) {
+    for (let i = c.log.length - 1; i >= 0; i--) {
+      const e = c.log[i];
+      if (e.role !== "gm") continue;
+      const t = e.segments?.length ? e.segments.map((x) => (x.type === "dialogue" ? `${x.speaker}: \u201c${x.text}\u201d` : x.text)).join(" ") : (e.text || "");
+      if (t.trim()) return t.replace(/\s+/g, " ").trim();
+    }
+    return "";
+  }
+  campBadge(c, size = 44) {
+    const g = c.genres?.[0] || "custom";
+    const [a, b] = GENRE_COLORS[g] || GENRE_COLORS.custom;
+    return h("span", { class: "camp-badge", style: { width: `${size}px`, height: `${size}px`, "--ga": a, "--gb": b } },
+      c.player?.portrait ? h("img", { src: c.player.portrait, alt: "" }) : emblem(g, Math.round(size * 0.62)));
+  }
+  campBanner(c) {
+    const g = c.genres?.[0] || "custom";
+    const [a, b] = GENRE_COLORS[g] || GENRE_COLORS.custom;
+    const g2 = c.genres?.[1];
+    return h("div", { class: "camp-banner", style: { "--ga": a, "--gb": b, "--gc": g2 ? GENRE_COLORS[g2]?.[0] || a : a } },
+      h("div", { class: "cb-emblems" }, (c.genres || []).slice(0, 3).map((x) => emblem(x, 30))),
+      h("div", { class: "cb-portrait" }, c.player?.portrait ? h("img", { src: c.player.portrait, alt: "" }) : initials(c.player?.name || "?")),
+      c.parentId ? h("span", { class: "tag cb-tag" }, "branch") : null);
+  }
+  continueCard(c) {
+    const snippet = this.lastScene(c);
+    return h("div", { class: "continue-card" },
+      this.campBanner(c),
+      h("div", { class: "cc-body" },
+        h("div", { class: "cc-kicker" }, "Continue your story"),
+        h("h3", {}, c.title),
+        h("div", { class: "muted small" }, `${c.player.name} · ${genreNames(c.genres, c.customPremise)}`),
+        h("div", { class: "cc-where" }, icon("clock", 14), clockLabel(c), c.location?.name ? [" · ", icon("map", 14), c.location.name] : null),
+        snippet ? h("p", { class: "cc-snippet" }, snippet.length > 220 ? `${snippet.slice(0, 220)}…` : snippet) : null,
+        h("button", { class: "btn primary", onclick: () => this.play(c) }, icon("continue", 16), "Resume")));
   }
 
   async play(c) {
+    this.stopFx?.();
     c = migrate(c);
     c.updated = Date.now();
     await store.put("campaigns", c);
@@ -99,7 +166,7 @@ class App {
     if (prefill.character) Object.assign(st.player, prefill.character.player || {}), st.abilities = clone(prefill.character.abilities || []);
     const steps = ["Genres", "World & rules", "Character", "Stats & review"];
     const container = this.screen();
-    const wrap = container.firstChild;
+    const wrap = container.querySelector(".wrap");
 
     const render = () => {
       const mech = mechanicsFor(st.genres);
@@ -107,28 +174,33 @@ class App {
       if (!st.progression) st.progression = mech.progression;
       if (st.supernatural == null) st.supernatural = mech.supernatural;
       const body = [this.stepGenres, this.stepWorld, this.stepCharacter, this.stepReview][st.step].call(this, st, render, worlds);
-      wrap.replaceChildren(
-        h("div", { class: "row", style: { justifyContent: "space-between", marginBottom: "10px" } }, this.back(), h("span", { class: "muted small" }, "New Campaign")),
-        h("div", { class: "steps" }, steps.map((n, i) => h("span", { class: `step ${i === st.step ? "on" : ""}` }, `${i + 1}. ${n}`))),
-        ...[body].flat(Infinity).filter((k) => k != null && k !== false),
+      wrap.replaceChildren(...[
+        this.pageHead("New Campaign", ["Choose the genres that shape your world.", "Set the world's laws and how you want to play.", "Write your character in your own words.", "Tune the numbers, then begin."][st.step], { ico: "quill" }),
+        h("div", { class: "progress" }, h("div", { class: "progress-fill", style: { width: `${((st.step + 1) / steps.length) * 100}%` } })),
+        h("div", { class: "steps" }, steps.map((n, i) => h("button", { class: `step ${i === st.step ? "on" : i < st.step ? "done" : ""}`, disabled: i > st.step,
+          onclick: () => { if (i < st.step) { st.step = i; render(); container.scrollTop = 0; } } }, h("span", { class: "step-n" }, i < st.step ? "✓" : String(i + 1)), h("span", { class: "step-l" }, n)))),
+        st.genres.length && st.step > 0 ? h("div", { class: "wiz-genres" }, st.genres.map((g) => h("span", { class: "chip on", style: { "--ga": GENRE_COLORS[g]?.[0] } }, emblem(g, 16), GENRE_BY_ID[g]?.name))) : null,
+        body,
         h("div", { class: "wizard-nav" },
-          st.step > 0 ? h("button", { class: "btn", onclick: () => { st.step--; render(); container.scrollTop = 0; } }, "← Back") : h("span"),
+          st.step > 0 ? h("button", { class: "btn", onclick: () => { st.step--; render(); container.scrollTop = 0; } }, icon("back", 16), "Back") : h("span"),
           st.step < 3 ? h("button", { class: "btn primary", onclick: () => {
             if (st.step === 0 && !st.genres.length) return toast("Pick at least one genre.");
             if (st.step === 0 && st.genres.includes("custom") && !st.customPremise.trim()) return toast("Describe your custom universe.");
             if (st.step === 2 && !st.player.name.trim()) return toast("Give your character a name.");
             if (st.step === 2) { st.resources = null; st.attributes = null; }
             st.step++; render(); container.scrollTop = 0;
-          } }, "Next →") : h("button", { class: "btn primary", onclick: () => this.createCampaign(st, worlds) }, "Begin the adventure")));
+          } }, `Next: ${steps[st.step + 1]}`) : h("button", { class: "btn primary big", onclick: () => this.createCampaign(st, worlds) }, icon("play", 16), "Begin the adventure"))].flat(Infinity).filter((k) => k != null && k !== false));
     };
     render();
   }
 
   stepGenres(st, render) {
-    return [h("h2", {}, "Choose your genres"), h("p", { class: "muted" }, "Pick one, or combine several into a single campaign."),
+    return [h("p", { class: "muted" }, st.genres.length ? `Selected: ${genreNames(st.genres)}. Combine as many as you like.` : "Pick one, or combine several into a single campaign."),
       h("div", { class: "genre-grid" }, GENRES.map((g) => h("button", { class: `genre ${st.genres.includes(g.id) ? "on" : ""}`, "aria-pressed": String(st.genres.includes(g.id)),
+        style: { "--ga": GENRE_COLORS[g.id]?.[0], "--gb": GENRE_COLORS[g.id]?.[1] },
         onclick: () => { st.genres = st.genres.includes(g.id) ? st.genres.filter((x) => x !== g.id) : [...st.genres, g.id]; st.progression = ""; st.supernatural = null; st.currencyName = ""; render(); } },
-        h("span", { class: "gi" }, g.icon), h("span", { class: "gn" }, g.name), h("span", { class: "gb" }, g.blurb)))),
+        h("span", { class: "g-art" }, emblem(g.id, 44), h("span", { class: "g-check" }, "✓")),
+        h("span", { class: "g-text" }, h("span", { class: "gn" }, g.name), h("span", { class: "gb" }, g.blurb))))),
       h("div", { class: "spacer" }),
       h("label", { class: "f" }, st.genres.includes("custom") ? "Describe your universe, premise or power system (required for Custom Universe)" : "Premise or twist (optional)",
         h("textarea", { rows: 4, value: st.customPremise, oninput: (e) => (st.customPremise = e.target.value),
@@ -138,7 +210,6 @@ class App {
   stepWorld(st, render, worlds) {
     const world = worlds.find((w) => w.id === st.worldId);
     const fields = [
-      h("h2", {}, "World & rules"),
       worlds.length ? h("label", { class: "f" }, "Start from a world you created",
         h("select", { onchange: (e) => { st.worldId = e.target.value; render(); } },
           h("option", { value: "" }, "— New world for this campaign —"), worlds.map((w) => h("option", { value: w.id, selected: w.id === st.worldId }, w.name || "Untitled world")))) : null,
@@ -178,8 +249,7 @@ class App {
       h("button", { class: "icon-btn", "aria-label": "Remove ability", onclick: () => { st.abilities.splice(i, 1); renderAb(); } }, "✕"))));
     renderAb();
     const pubFields = ["Name", "Class", "Level", "Rank", "Occupation"];
-    return [h("h2", {}, "Your character"),
-      h("p", { class: "muted" }, "Everything is free text. Be anyone: a weak commoner, a noble, an ordinary office worker, a reincarnated dragon, a secretly overpowered wanderer."),
+    return [h("p", { class: "muted" }, "Everything is free text. Be anyone: a weak commoner, a noble, an ordinary office worker, a reincarnated dragon, a secretly overpowered wanderer."),
       h("div", { class: "row" }, h("button", { class: "btn sm", onclick: () => this.pickArchived(st, render) }, "Use an archived character"),
         h("button", { class: "btn sm", onclick: async () => { const fl = await pickFile("image/*"); if (fl) { try { P.portrait = await imageToPortrait(fl); toast("Portrait added."); render(); } catch { toast("Not an image."); } } } }, P.portrait ? "Change portrait" : "Add portrait"),
         P.portrait ? h("img", { src: P.portrait, alt: "", style: { width: "40px", height: "40px", borderRadius: "8px" } }) : null),
@@ -220,16 +290,16 @@ class App {
       draw(); return box;
     };
     const P = st.player;
-    return [h("h2", {}, "Stats & review"),
-      h("p", { class: "muted" }, "Tune the numbers or rename them. Realistic campaigns can track anything: Health, Savings, Stress, Reputation…"),
+    return [h("p", { class: "muted" }, "Tune the numbers or rename them. Realistic campaigns can track anything: Health, Savings, Stress, Reputation…"),
       h("div", { class: "grid g2" },
         h("div", { class: "card" }, h("h3", {}, "Resources (maximum)"), listEditor(st.resources, "resource")),
         h("div", { class: "card" }, h("h3", {}, "Attributes"), listEditor(st.attributes, "attribute"))),
       h("div", { class: "spacer" }),
-      h("div", { class: "card" }, h("h3", {}, P.name || "Unnamed"),
+      h("div", { class: "card review-card" }, h("div", { class: "row", style: { alignItems: "flex-start", flexWrap: "nowrap" } },
+        h("div", { class: "portrait" }, P.portrait ? h("img", { src: P.portrait, alt: "" }) : initials(P.name || "?")), h("div", { class: "grow" }, h("h3", {}, P.name || "Unnamed"),
         h("p", { class: "small" }, [P.age && `Age ${P.age}`, P.gender, P.race, P.cls || P.occupation, P.social].filter(Boolean).join(" · ")),
         h("p", { class: "small muted" }, `${genreNames(st.genres, st.customPremise)} · ${MODES.find((m) => m.id === st.mode)?.name} · ${st.progression === "levels" ? "levels" : st.progression === "realms" ? "cultivation realms" : "no levels"} · ${st.supernatural ? "supernatural" : "grounded"}`),
-        h("p", { class: "small muted" }, `${st.wealth} ${st.currencyName} · ${st.equipment.split("\n").filter((x) => x.trim()).length} items · ${st.abilities.filter((a) => a.name).length} abilities · starts at ${st.startLocation || "a place the GM chooses"}`)),
+        h("p", { class: "small muted" }, `${st.wealth} ${st.currencyName} · ${st.equipment.split("\n").filter((x) => x.trim()).length} items · ${st.abilities.filter((a) => a.name).length} abilities · starts at ${st.startLocation || "a place the GM chooses"}`)))),
       !this.ai ? h("div", { class: "banner", style: { marginTop: "12px" } }, "No AI Game Master is connected, so this campaign will start in Demo Mode. Add a key in Settings any time; the campaign continues with the real GM.") : null];
   }
 
@@ -272,7 +342,7 @@ class App {
     if (world) c.world.rules = [...(world.rules || [])];
 
     if (!world && st.expandWorld && this.ai) {
-      const status = this.screen(h("h2", {}, "Building the world…"), h("p", { class: "thinking" }, "The Game Master is drafting factions, people and places"));
+      const status = this.screen(h("div", { class: "building" }, h("div", { class: "building-ring" }, emblem(st.genres[0] || "custom", 64)), h("h2", {}, "Building the world…"), h("p", { class: "thinking" }, "The Game Master is drafting factions, people and places")));
       try {
         const seed = await this.generateWorld({ genres: st.genres, premise: spec.customPremise, name: spec.world.name, description: spec.world.overview, rules: spec.rules, start: spec.startLocation, character: `${st.player.name}, ${st.player.cls || st.player.occupation || ""} (${st.player.race || ""})`, scenario: spec.world.startScenario });
         this.applySeed(c, seed);
@@ -332,39 +402,49 @@ class App {
   // ------------------------------------------------------------------ load / library
   async loadScreen() {
     const campaigns = (await store.all("campaigns")).sort((a, b) => b.updated - a.updated);
-    const list = h("div");
+    const cards = [];
     for (const c of campaigns) {
       const saves = (await store.byCampaign("saves", c.id)).sort((a, b) => b.time - a.time);
-      list.append(h("div", { class: "card" },
-        h("div", { class: "row" }, h("div", { class: "grow" }, h("h3", { style: { margin: 0 } }, c.title), h("div", { class: "muted small" }, `${c.player.name} · ${genreNames(c.genres, c.customPremise)} · ${clockLabel(c)} · ${ago(c.updated)}`)),
-          h("button", { class: "btn primary sm", onclick: () => this.play(c) }, "Continue")),
-        saves.length ? h("div", { style: { marginTop: "10px" } }, saves.map((s) => h("div", { class: "list-item" },
-          h("div", { class: "grow" }, h("div", { class: "t" }, s.name), h("div", { class: "s" }, `${s.label || ""} · turn ${s.turn} · ${ago(s.time)}`)),
-          h("button", { class: "btn sm", onclick: async () => {
-            if (!(await confirmBox("Load save?", `"${c.title}" will continue from "${s.name}". Its current state is kept in undo history.`, "Load"))) return;
-            await store.put("undo", { id: `${c.id}:load:${Date.now()}`, campaignId: c.id, turn: c.turn, time: Date.now(), data: clone(c) });
-            this.play(clone(s.data));
-          } }, "Load")))) : null));
+      const kindIco = { start: "home", auto: "clock", manual: "save" };
+      cards.push(h("article", { class: "camp-card" }, this.campBanner(c),
+        h("div", { class: "camp-body" },
+          h("h3", {}, c.title),
+          h("div", { class: "muted small" }, `${c.player.name} · ${genreNames(c.genres, c.customPremise)}`),
+          h("div", { class: "cc-where" }, icon("clock", 14), clockLabel(c), " · ", ago(c.updated)),
+          h("div", { class: "row", style: { marginTop: "10px" } }, h("button", { class: "btn primary sm", onclick: () => this.play(c) }, icon("continue", 14), "Continue")),
+          saves.length ? h("details", { class: "saves-list" }, h("summary", {}, `${saves.length} save${saves.length === 1 ? "" : "s"}`),
+            saves.map((sv) => h("div", { class: "save-row" }, h("span", { class: `save-ico ${sv.kind}` }, icon(kindIco[sv.kind] || "save", 15)),
+              h("div", { class: "grow" }, h("div", { class: "t" }, sv.name), h("div", { class: "s" }, `${sv.label || ""} · turn ${sv.turn} · ${ago(sv.time)}`)),
+              h("button", { class: "btn sm", onclick: async () => {
+                if (!(await confirmBox("Load save?", `"${c.title}" will continue from "${sv.name}". Its current state is kept in undo history.`, "Load"))) return;
+                await store.put("undo", { id: `${c.id}:load:${Date.now()}`, campaignId: c.id, turn: c.turn, time: Date.now(), data: clone(c) });
+                this.play(clone(sv.data));
+              } }, "Load")))) : null)));
     }
-    this.screen(h("div", { class: "row", style: { justifyContent: "space-between" } }, this.back(), h("button", { class: "btn sm", onclick: () => this.importCampaign() }, "Import from file")),
-      h("h2", { style: { marginTop: "12px" } }, "Load Campaign"),
-      campaigns.length ? list : h("p", { class: "muted" }, "No campaigns yet. Start a new one, or import a campaign file."));
+    this.screen(this.pageHead("Load Campaign", "Continue a campaign or roll back to any save.", { ico: "folder", actions: [h("button", { class: "btn sm", onclick: () => this.importCampaign() }, icon("upload", 15), "Import file")] }),
+      campaigns.length ? h("div", { class: "camp-grid" }, cards) : this.empty("folder", "No campaigns yet", "Start a new one, or import a campaign file.", h("button", { class: "btn primary", onclick: () => this.newCampaign() }, icon("plus", 16), "New Campaign")));
+  }
+
+  empty(ico, title, text, ...actions) {
+    return h("div", { class: "empty" }, h("span", { class: "empty-ico" }, icon(ico, 34)), h("h3", {}, title), h("p", { class: "muted" }, text), h("div", { class: "row", style: { justifyContent: "center" } }, ...actions));
   }
 
   async library() {
     const campaigns = (await store.all("campaigns")).sort((a, b) => b.updated - a.updated);
-    const rows = campaigns.map((c) => h("div", { class: "list-item" },
-      h("div", { class: "portrait", style: { width: "48px", height: "48px", fontSize: "1.3rem" } }, c.player.portrait ? h("img", { src: c.player.portrait, alt: "" }) : (c.player.name || "?")[0]),
-      h("div", { class: "grow" }, h("div", { class: "t" }, c.title, c.parentId ? h("span", { class: "tag" }, "branch") : null),
-        h("div", { class: "s" }, `${c.player.name} · ${genreNames(c.genres, c.customPremise)} · ${c.turn} turns · ${clockLabel(c)} · ${Object.keys(c.npcs).length} NPCs · ${ago(c.updated)}`)),
-      h("button", { class: "btn sm primary", onclick: () => this.play(c) }, "Play"),
-      h("button", { class: "btn sm", onclick: async () => { const n = await promptBox("Rename campaign", "Title", c.title, "Rename"); if (n) { c.title = n; await store.put("campaigns", c); this.library(); } } }, "Rename"),
-      h("button", { class: "btn sm hide-sm", onclick: async () => { const saves = await store.byCampaign("saves", c.id); download(`${c.title.replace(/[^\w\- ]+/g, "").trim() || "campaign"}.erc.json`, JSON.stringify({ format: "eternal-realms-campaign", version: 1, exported: new Date().toISOString(), campaign: c, saves })); } }, "Export"),
-      h("button", { class: "btn sm danger", onclick: async () => { if (await confirmBox("Delete campaign?", `"${c.title}" and all its saves will be permanently deleted from this browser.`, "Delete", true)) { await store.deleteCampaignEverything(c.id); this.library(); } } }, "Delete")));
-    this.screen(h("div", { class: "row", style: { justifyContent: "space-between" } }, this.back(), h("button", { class: "btn sm", onclick: () => this.importCampaign() }, "Import")),
-      h("h2", { style: { marginTop: "12px" } }, "Campaign Library"),
-      h("p", { class: "muted small" }, "Every campaign is fully independent: its characters, inventory, NPCs and story never mix with another's. Campaigns are stored in this browser; export them to back up or move devices."),
-      rows.length ? rows : h("p", { class: "muted" }, "Your library is empty."));
+    const cards = campaigns.map((c) => h("article", { class: "camp-card" }, this.campBanner(c),
+      h("div", { class: "camp-body" },
+        h("h3", {}, c.title),
+        h("div", { class: "muted small" }, `${c.player.name} · ${genreNames(c.genres, c.customPremise)}`),
+        h("div", { class: "camp-stats" },
+          h("span", {}, icon("scroll", 14), `${c.turn} turns`), h("span", {}, icon("people", 14), `${Object.keys(c.npcs).length} people`),
+          h("span", {}, icon("clock", 14), clockLabel(c)), h("span", {}, ago(c.updated))),
+        h("div", { class: "camp-actions" },
+          h("button", { class: "btn sm primary", onclick: () => this.play(c) }, icon("play", 13), "Play"),
+          h("button", { class: "icon-btn", title: "Rename", "aria-label": "Rename", onclick: async () => { const n = await promptBox("Rename campaign", "Title", c.title, "Rename"); if (n) { c.title = n; await store.put("campaigns", c); this.library(); } } }, icon("edit", 17)),
+          h("button", { class: "icon-btn", title: "Export", "aria-label": "Export", onclick: async () => { const saves = await store.byCampaign("saves", c.id); download(`${c.title.replace(/[^\w\- ]+/g, "").trim() || "campaign"}.erc.json`, JSON.stringify({ format: "eternal-realms-campaign", version: 1, exported: new Date().toISOString(), campaign: c, saves })); } }, icon("download", 17)),
+          h("button", { class: "icon-btn danger", title: "Delete", "aria-label": "Delete", onclick: async () => { if (await confirmBox("Delete campaign?", `"${c.title}" and all its saves will be permanently deleted from this browser.`, "Delete", true)) { await store.deleteCampaignEverything(c.id); this.library(); } } }, icon("trash", 17))))));
+    this.screen(this.pageHead("Campaign Library", "Every campaign is fully independent. They're stored in this browser; export them to back up or move devices.", { ico: "books", actions: [h("button", { class: "btn sm", onclick: () => this.importCampaign() }, icon("upload", 15), "Import")] }),
+      cards.length ? h("div", { class: "camp-grid" }, cards) : this.empty("books", "Your library is empty", "Campaigns you start will appear here.", h("button", { class: "btn primary", onclick: () => this.newCampaign() }, icon("plus", 16), "New Campaign")));
   }
 
   async importCampaign() {
@@ -394,21 +474,24 @@ class App {
   // ------------------------------------------------------------------ character archives
   async archives() {
     const chars = (await store.all("characters")).sort((a, b) => b.updated - a.updated);
-    this.screen(this.back(), h("h2", { style: { marginTop: "12px" } }, "Character Archives"),
-      h("p", { class: "muted small" }, "Every character you've played, as they are now. Reuse one in a new campaign (stats and items start fresh)."),
-      chars.length ? chars.map((ch) => {
+    this.screen(this.pageHead("Character Archives", "Every character you've played, as they are now. Reuse one in a new campaign (stats and items start fresh).", { ico: "person" }),
+      chars.length ? h("div", { class: "char-grid" }, chars.map((ch) => {
         const P = ch.player;
-        return h("div", { class: "card" }, h("div", { class: "row", style: { alignItems: "flex-start" } },
-          h("div", { class: "portrait" }, P.portrait ? h("img", { src: P.portrait, alt: "" }) : (P.name || "?")[0]),
-          h("div", { class: "grow" }, h("h3", { style: { margin: 0 } }, P.name),
-            h("div", { class: "muted small" }, [P.age && `Age ${P.age}`, P.gender, P.race, P.cls || P.occupation, P.level != null ? `Lv ${P.level}` : P.realm].filter(Boolean).join(" · ")),
-            h("div", { class: "muted small" }, `${ch.from} · ${ch.summary || ""}`),
-            P.abilities?.length ? h("div", { class: "small", style: { marginTop: "6px" } }, "Abilities: ", P.abilities.map((a) => a.name + (a.secret ? " (secret)" : "")).join(", ")) : null)),
-          h("div", { class: "row", style: { marginTop: "10px" } },
-            h("button", { class: "btn sm primary", onclick: () => this.newCampaign({ character: { player: P, abilities: P.abilities }, genres: ch.genres }) }, "New campaign with this character"),
+        const g = ch.genres?.[0] || "custom";
+        const [ga, gb] = GENRE_COLORS[g] || GENRE_COLORS.custom;
+        return h("article", { class: "char-card", style: { "--ga": ga, "--gb": gb } },
+          h("div", { class: "char-top" },
+            h("div", { class: "char-portrait" }, P.portrait ? h("img", { src: P.portrait, alt: "" }) : initials(P.name || "?")),
+            h("div", { class: "grow", style: { minWidth: 0 } }, h("h3", {}, P.name),
+              h("div", { class: "muted small" }, [P.age && `Age ${P.age}`, P.gender, P.race, P.cls || P.occupation, P.level != null ? `Lv ${P.level}` : P.realm].filter(Boolean).join(" · ")),
+              h("div", { class: "char-from" }, emblem(g, 14), ch.from))),
+          P.abilities?.length ? h("div", { class: "chips", style: { marginTop: "10px" } }, P.abilities.slice(0, 6).map((a) => h("span", { class: `chip ${a.secret ? "secret" : ""}` }, a.secret ? "🔒 " : "", a.name))) : null,
+          ch.summary ? h("div", { class: "dim small", style: { marginTop: "8px" } }, ch.summary) : null,
+          h("div", { class: "camp-actions" },
+            h("button", { class: "btn sm primary", onclick: () => this.newCampaign({ character: { player: P, abilities: P.abilities }, genres: ch.genres }) }, icon("plus", 13), "New campaign"),
             ch.campaignId ? h("button", { class: "btn sm", onclick: async () => { const c = await store.get("campaigns", ch.campaignId); c ? this.play(c) : toast("That campaign was deleted."); } }, "Open campaign") : null,
-            h("button", { class: "btn sm danger", onclick: async () => { if (await confirmBox("Remove from archives?", P.name, "Remove", true)) { await store.del("characters", ch.id); this.archives(); } } }, "Remove")));
-      }) : h("p", { class: "muted" }, "No characters yet."));
+            h("button", { class: "icon-btn danger", title: "Remove", "aria-label": "Remove from archives", onclick: async () => { if (await confirmBox("Remove from archives?", P.name, "Remove", true)) { await store.del("characters", ch.id); this.archives(); } } }, icon("trash", 17))));
+      })) : this.empty("person", "No characters yet", "Characters are archived automatically when you start a campaign.", h("button", { class: "btn primary", onclick: () => this.newCampaign() }, icon("plus", 16), "New Campaign")));
   }
 
   // ------------------------------------------------------------------ world creator
@@ -417,7 +500,7 @@ class App {
     const w = editing || { id: uid(), name: "", genres: [], description: "", fields: {}, rules: [], secretLore: "", startScenario: "", overview: "", seed: null };
     const FIELDS = ["History", "Geography", "Countries", "Civilizations", "Technology level", "Races", "Religion", "Magic / power system", "Power scaling", "Currency", "Social hierarchy", "Major factions", "Unique world laws"];
     const chips = h("div", { class: "chips" });
-    const drawChips = () => chips.replaceChildren(...GENRES.map((g) => h("button", { class: `chip ${w.genres.includes(g.id) ? "on" : ""}`, onclick: () => { w.genres = w.genres.includes(g.id) ? w.genres.filter((x) => x !== g.id) : [...w.genres, g.id]; drawChips(); } }, `${g.icon} ${g.name}`)));
+    const drawChips = () => chips.replaceChildren(...GENRES.map((g) => h("button", { class: `chip ${w.genres.includes(g.id) ? "on" : ""}`, onclick: () => { w.genres = w.genres.includes(g.id) ? w.genres.filter((x) => x !== g.id) : [...w.genres, g.id]; drawChips(); } }, emblem(g.id, 16), g.name)));
     drawChips();
     const seedView = h("div");
     const drawSeed = () => seedView.replaceChildren(...(w.seed ? [h("div", { class: "card" }, h("h3", {}, "Generated world bible"),
@@ -443,7 +526,7 @@ class App {
       finally { genBtn.disabled = !this.ai; genBtn.textContent = "Expand with the AI Game Master"; }
     } }, "Expand with the AI Game Master");
 
-    this.screen(this.back(), h("h2", { style: { marginTop: "12px" } }, "Custom World Creator"),
+    this.screen(this.pageHead("Custom World Creator", "Describe a world in your own words. The Game Master treats it as canon.", { ico: "globe" }),
       worlds.length ? h("div", { class: "card" }, h("h3", {}, "Your worlds"), worlds.map((x) => h("div", { class: "list-item" },
         h("div", { class: "grow" }, h("div", { class: "t" }, x.name || "Untitled"), h("div", { class: "s" }, genreNames(x.genres || []) || "—")),
         h("button", { class: "btn sm", onclick: () => this.worldCreator(x) }, "Edit"),
@@ -482,9 +565,8 @@ class App {
       opts.map(([v, n]) => h("option", { value: v, selected: String(S[key]) === String(v) }, n)));
     const themes = [["auto", "Match the genre"], ...[...new Set(GENRES.map((g) => g.theme))].map((t) => [t, t[0].toUpperCase() + t.slice(1)])];
     this.screen(
-      h("button", { class: "btn ghost sm", onclick: () => (fromGame ? this.play(fromGame.c) : this.menu()) }, fromGame ? "← Back to game" : "← Main menu"),
-      h("h2", { style: { marginTop: "12px" } }, "Settings"),
-      h("div", { class: "card" }, h("h3", {}, "AI Game Master & Narrator"),
+      this.pageHead("Settings", "AI connection, display and your data.", { ico: "gear", back: fromGame ? this.back("Back to game", () => this.play(fromGame.c)) : this.back() }),
+      h("div", { class: "card" }, h("h3", { class: "card-h" }, icon("sparkle", 18), "AI Game Master & Narrator"),
         h("p", { class: "small muted" }, "Two AIs run each turn: the Game Master decides what happens and keeps the records; the Narrator writes it as a scene, marking who says each line."),
         h("p", { class: "small" }, h("span", { class: `ai-badge ${this.ai ? "on" : "demo"}`, style: { marginTop: 0 } }, h("span", { class: "dot" }), this.ai ? "Connected" : "Demo Mode"), " ", statusText),
         st.access_code_required ? h("label", { class: "f" }, "Access code (from whoever runs this server)", codeInput) : null,
@@ -501,7 +583,7 @@ class App {
           h("label", { class: "f" }, "Narrator effort", sel("narratorEffort", [["low", "Low (fast)"], ["medium", "Medium"], ["high", "High"]])),
           h("label", { class: "f" }, "Game Master effort", sel("effort", [["low", "Low (fast)"], ["medium", "Medium"], ["high", "High (most careful, slower)"]])),
           h("label", { class: "f" }, "Off-screen world simulation", sel("simEvery", [[0, "Off"], [4, "Every 4 in-game hours"], [8, "Every 8 in-game hours"], [24, "Every in-game day"], [72, "Every 3 in-game days"]])))),
-      h("div", { class: "card" }, h("h3", {}, "Display"),
+      h("div", { class: "card" }, h("h3", { class: "card-h" }, icon("panel", 18), "Display"),
         h("div", { class: "grid g2" },
           h("label", { class: "f" }, "Story text size", sel("textSize", [[1, "Small"], [1.13, "Medium"], [1.27, "Large"], [1.45, "Extra large"]])),
           h("label", { class: "f" }, "Theme", sel("theme", themes))),
@@ -509,14 +591,14 @@ class App {
         h("label", { class: "f inline" }, h("input", { type: "checkbox", checked: S.stream !== false, onchange: (e) => { S.stream = e.target.checked; this.saveSettings(); } }), "Show narration as it's written"),
         h("label", { class: "f inline" }, h("input", { type: "checkbox", checked: !!S.enterNewline, onchange: (e) => { S.enterNewline = e.target.checked; this.saveSettings(); } }), "Enter adds a new line (Ctrl/⌘+Enter sends)"),
         h("label", { class: "f inline" }, h("input", { type: "checkbox", checked: !!S.showContinuity, onchange: (e) => { S.showContinuity = e.target.checked; this.saveSettings(); } }), "Tell me when the GM's state changes are rejected")),
-      h("div", { class: "card" }, h("h3", {}, "Data"),
+      h("div", { class: "card" }, h("h3", { class: "card-h" }, icon("save", 18), "Data"),
         h("p", { class: "small muted" }, `Campaigns are stored in this browser${store.isPersistent() ? "" : " (memory only right now — export before closing!)"}. Export campaigns from the Library to back them up.`),
         h("button", { class: "btn sm danger", onclick: async () => {
           if (!(await confirmBox("Delete ALL data?", "Every campaign, save, world and archived character in this browser will be permanently deleted.", "Delete everything", true))) return;
           for (const s of ["campaigns", "saves", "undo", "worlds", "characters"]) for (const x of await store.all(s)) await store.del(s, x.id);
           toast("All data deleted."); this.menu();
         } }, "Delete all game data")),
-      h("div", { class: "card" }, h("h3", {}, "Running your own server"),
+      h("div", { class: "card" }, h("h3", { class: "card-h" }, icon("gear", 18), "Running your own server"),
         h("p", { class: "small muted" }, "The AI key is kept on the server: set ANTHROPIC_API_KEY as a secret on the Cloudflare Pages project. Optional: ACCESS_CODE (players must enter it), GM_MODEL (default model), ALLOW_USER_KEYS=false (disable player-supplied keys). See the README.")));
   }
 }

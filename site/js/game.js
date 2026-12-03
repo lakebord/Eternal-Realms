@@ -8,13 +8,14 @@ import { callGM, normalizeTurn, normalizeSegments, partialJSON, GMError, aiAvail
 import { demoTurn } from "./demo.js";
 import { genreNames, MODE_BY_ID } from "./genres.js";
 import * as store from "./store.js";
+import { icon, scene, emblem, ornament } from "./art.js";
 
 const RENDER_LIMIT = 120;
 const clean = (x) => [x].flat(Infinity).filter((k) => k != null && k !== false);
 const TABS = [
-  ["character", "Character"], ["inventory", "Inventory"], ["skills", "Skills"], ["quests", "Quests"],
-  ["map", "Map"], ["people", "People"], ["relations", "Relations"], ["factions", "Factions"],
-  ["timeline", "Timeline"], ["world", "World"], ["chat", "Chat"], ["saves", "Saves"],
+  ["character", "Character", "person"], ["inventory", "Inventory", "bag"], ["skills", "Skills", "sparkle"], ["quests", "Quests", "scroll"],
+  ["map", "Map", "map"], ["people", "People", "people"], ["relations", "Relations", "heart"], ["factions", "Factions", "banner"],
+  ["timeline", "Timeline", "clock"], ["world", "World", "globe"], ["chat", "Chat", "chat"], ["saves", "Saves", "save"],
 ];
 const HELP = [
   ["Just type", "Describe what your character does or says. Anything goes."],
@@ -51,18 +52,21 @@ export class Game {
       oninput: () => this.autosize(), onkeydown: (e) => {
         if (e.key === "Enter" && !e.shiftKey && !(this.settings.enterNewline && !e.ctrlKey && !e.metaKey)) { e.preventDefault(); this.submit(); }
       } });
-    this.sendBtn = h("button", { class: "btn primary", onclick: () => (this.busy ? this.stop() : this.submit()) }, "Send");
+    this.sendBtn = h("button", { class: "btn primary send-btn", "aria-label": "Send", onclick: () => (this.busy ? this.stop() : this.submit()) }, "Send");
     this.hud = h("div", { class: "hud" });
     this.titleEl = h("div", { class: "title" });
     this.whereEl = h("div", { class: "where" });
     this.flagEl = h("span", { class: "mode-flag hidden" });
+    this.badgeEl = h("span", { class: "top-emblem" }, emblem(this.c.genres?.[0] || "custom", 26));
     const top = h("div", { class: "topbar" },
-      h("button", { class: "icon-btn", title: "Main menu", "aria-label": "Main menu", onclick: () => this.app.menu() }, "☰"),
+      h("button", { class: "icon-btn", title: "Menu", "aria-label": "Game menu", onclick: () => this.pauseMenu() }, icon("menu", 20)),
+      this.badgeEl,
       h("div", { class: "grow", style: { minWidth: 0 } }, this.titleEl, this.whereEl),
       this.flagEl,
-      h("button", { class: "icon-btn", title: "Save", "aria-label": "Save", onclick: () => this.manualSave() }, "💾"),
-      h("button", { class: "icon-btn", title: "Help", "aria-label": "Help", onclick: () => this.showHelp() }, "?"),
-      h("button", { class: "icon-btn", title: "Panels", "aria-label": "Toggle panels", onclick: () => this.toggleSide() }, "▤"));
+      h("button", { class: "icon-btn", title: "Undo last turn", "aria-label": "Undo last turn", onclick: () => this.undo() }, icon("undo", 19)),
+      h("button", { class: "icon-btn", title: "Save", "aria-label": "Save", onclick: () => this.manualSave() }, icon("save", 19)),
+      h("button", { class: "icon-btn hide-sm", title: "Help", "aria-label": "Help", onclick: () => this.showHelp() }, icon("help", 19)),
+      h("button", { class: "icon-btn", title: "Panels", "aria-label": "Toggle panels", onclick: () => this.toggleSide() }, icon("panel", 19)));
     const composer = h("div", { class: "composer" }, this.hud, h("div", { class: "composer-inner" }, this.input, this.sendBtn));
     this.tabsEl = h("div", { class: "tabs" });
     this.panelEl = h("div", { class: "panel" });
@@ -70,7 +74,9 @@ export class Game {
       h("div", { class: "row", style: { padding: "8px 8px 0", justifyContent: "flex-end" } },
         h("button", { class: "icon-btn close-side", "aria-label": "Close panels", onclick: () => this.toggleSide(false) }, "✕")),
       this.tabsEl, this.panelEl);
-    root.replaceChildren(h("div", { class: "game" }, h("div", { class: "game-main" }, top, this.story, composer), this.side));
+    const theme = document.body.dataset.theme;
+    root.replaceChildren(h("div", { class: "game" }, h("div", { class: "backdrop game-backdrop" }, scene(theme, { seed: (this.c.id || "x").length + 5, stars: 50, moon: false })),
+      h("div", { class: "game-main" }, top, this.story, composer), this.side));
     this.renderAll();
     if (this.c.log.length === 0) this.begin();
     else setTimeout(() => this.input.focus(), 50);
@@ -130,7 +136,7 @@ export class Game {
     const [time, loc] = (e.head || "").split("·").map((x) => x.trim());
     const prevLoc = prev ? (prev.head || "").split("·")[1]?.trim() : null;
     if (prev && prevLoc === loc && (e.t ?? 0) - (prev.t ?? 0) < 60) return null;
-    return h("div", { class: "scene-divider" }, h("span", { class: "chip-time" }, time || ""), loc ? h("span", { class: "chip-loc" }, "📍 ", loc) : null);
+    return h("div", { class: "scene-divider" }, h("span", { class: "chip-time" }, time || ""), loc ? h("span", { class: "chip-loc" }, icon("map", 13), loc) : null);
   }
 
   roleOf(entry) {
@@ -436,6 +442,30 @@ export class Game {
     await store.put("campaigns", this.c);
   }
 
+  // In-game menu: everything that used to require leaving the game.
+  pauseMenu() {
+    const c = this.c;
+    const go = (fn) => (close) => () => { close(); fn(); };
+    modal((close) => {
+      const item = (ico, label, fn, cls = "") => h("button", { class: `pause-item ${cls}`, onclick: go(fn)(close) }, icon(ico, 20), label);
+      return [
+        h("div", { class: "pause-head" }, emblem(c.genres?.[0] || "custom", 40), h("div", {}, h("div", { class: "pause-k" }, "Paused"), h("h3", {}, c.title), h("div", { class: "muted small" }, `${clockLabel(c)} · ${c.location.name || "Unknown location"}`))),
+        ornament(),
+        h("div", { class: "pause-grid" },
+          item("play", "Resume", () => this.input.focus(), "primary"),
+          item("save", "Save game", () => this.manualSave()),
+          item("folder", "Saves & load", () => this.openTab("saves")),
+          item("undo", "Undo last turn", () => this.undo()),
+          item("person", "Character", () => this.openTab("character")),
+          item("help", "How to play", () => this.showHelp()),
+          item("download", "Export campaign", () => this.exportCampaign()),
+          item("gear", "Settings", () => this.app.settingsScreen()),
+          item("home", "Main menu", () => this.app.menu())),
+        h("p", { class: "dim small", style: { textAlign: "center", margin: "12px 0 0" } }, "Your campaign is saved automatically after every turn."),
+      ];
+    }, { cls: "pause" });
+  }
+
   showHelp() {
     modal((close) => [h("h3", {}, "How to play"),
       h("p", { class: "muted small" }, "You control only your character. The Game Master runs everything else and will never act, speak or decide for you."),
@@ -496,7 +526,7 @@ export class Game {
   renderPanel() {
     if (!this.sideOpen) return;
     const tabs = TABS.filter(([id]) => id !== "chat" || this.c.mechanics.mmo);
-    this.tabsEl.replaceChildren(...tabs.map(([id, name]) => h("button", { class: `tab ${this.tab === id ? "on" : ""}`, onclick: () => { this.tab = id; this.renderPanel(); } }, name)));
+    this.tabsEl.replaceChildren(...tabs.map(([id, name, ico]) => h("button", { class: `tab ${this.tab === id ? "on" : ""}`, title: name, "aria-label": name, "aria-pressed": String(this.tab === id), onclick: () => { this.tab = id; this.renderPanel(); } }, icon(ico, 18), h("span", { class: "tab-l" }, name))));
     const fn = this[`panel_${this.tab}`] || this.panel_character;
     this.panelEl.replaceChildren(...clean(fn.call(this)));
   }
