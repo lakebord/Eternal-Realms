@@ -75,7 +75,7 @@ export class Game {
         h("button", { class: "icon-btn close-side", "aria-label": "Close panels", onclick: () => this.toggleSide(false) }, "✕")),
       this.tabsEl, this.panelEl);
     const theme = document.body.dataset.theme;
-    root.replaceChildren(h("div", { class: "game" }, h("div", { class: "backdrop game-backdrop" }, scene(theme, { seed: (this.c.id || "x").length + 5, stars: 50, moon: false })),
+    root.replaceChildren(h("div", { class: "game" }, h("div", { class: "backdrop game-backdrop" }, scene(theme, { seed: (this.c.id || "x").length + 5, stars: 50, moon: false, paint: true })),
       h("div", { class: "game-main" }, top, this.story, composer), this.side));
     this.renderAll();
     if (this.c.log.length === 0) this.begin();

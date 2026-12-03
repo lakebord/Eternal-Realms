@@ -479,3 +479,22 @@ button.ai-badge:hover { color: var(--text); border-color: #e0b44a; }
   .keyart { object-position: 62% 50%; }
   .menu-screen:has(.keyart.on) .vignette { background: linear-gradient(180deg, rgba(5, 5, 10, .25), rgba(5, 5, 10, .7) 40%, rgba(5, 5, 10, .8)); }
 }
+
+/* ================================================================= painted backdrops */
+.paint { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 1s ease; }
+.paint.on { opacity: 1; animation: kenburns 60s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) { .paint.on { animation: none; } }
+.backdrop:has(.paint.on) { opacity: .6; -webkit-mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, .55) 100%); mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, .55) 100%); }
+.backdrop:has(.paint.on)::after { background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 40%, transparent), color-mix(in srgb, var(--bg) 75%, transparent)); }
+.game-backdrop:has(.paint.on) { opacity: 1; -webkit-mask-image: none; mask-image: none; }
+.game-backdrop:has(.paint.on)::after { background: color-mix(in srgb, var(--bg) 50%, transparent); }
+/* A soft veil behind the story column keeps the text readable over the painting. */
+.game:has(.game-backdrop .paint.on) .story { background: linear-gradient(90deg, transparent 0, color-mix(in srgb, var(--bg) 70%, transparent) max(0px, calc(50% - 420px)), color-mix(in srgb, var(--bg) 70%, transparent) min(100%, calc(50% + 420px)), transparent 100%); }
+.game:has(.game-backdrop .paint.on) .topbar { background: color-mix(in srgb, var(--bg) 55%, transparent); backdrop-filter: blur(10px); }
+.game:has(.game-backdrop .paint.on) .composer { background: color-mix(in srgb, var(--bg) 60%, transparent); backdrop-filter: blur(10px); }
+.game:has(.game-backdrop .paint.on) .side { background: color-mix(in srgb, var(--bg2) 82%, transparent); backdrop-filter: blur(14px); }
+@media (max-width: 520px) { .game:has(.game-backdrop .paint.on) .story { background: color-mix(in srgb, var(--bg) 62%, transparent); } }
+.genre .g-art { height: 92px; background: linear-gradient(180deg, transparent 30%, color-mix(in srgb, var(--gb) 85%, transparent)), var(--img) center / cover, linear-gradient(180deg, var(--gb), #000); }
+.genre .g-art .emblem { padding: 8px; border-radius: 50%; background: rgba(0, 0, 0, .45); backdrop-filter: blur(3px); }
+.camp-banner { background: linear-gradient(180deg, transparent 20%, rgba(7, 7, 11, .75)), var(--img) center / cover, linear-gradient(135deg, var(--gb), #07070b); }
+.camp-banner .cb-emblems { padding: 5px 8px; border-radius: 10px; background: rgba(0, 0, 0, .45); }

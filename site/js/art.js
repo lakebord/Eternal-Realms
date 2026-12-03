@@ -211,7 +211,10 @@ function moonSvg(cx, cy, r, P, id) {
 }
 
 // A full landscape. variant "hero" = the title screen (many worlds at once), otherwise one theme.
-export function scene(theme = "fantasy", { variant = "theme", seed = 7, stars = 90, moon = true } = {}) {
+// Painted backdrops (ForgeGUI), one per visual theme; "sm" is a small thumbnail for cards.
+export const paintUrl = (theme, small = false) => `/img/bg/${theme}${small ? "-sm" : ""}.webp`;
+
+export function scene(theme = "fantasy", { variant = "theme", seed = 7, stars = 90, moon = true, paint = false } = {}) {
   const P = SCENES[theme] || SCENES.fantasy;
   const r = rng(seed * 9973 + theme.length * 131);
   const W = 1600, G = 900;
@@ -261,6 +264,15 @@ export function scene(theme = "fantasy", { variant = "theme", seed = 7, stars = 
   const wrap = document.createElement("div");
   wrap.className = `scene-art theme-${theme}`;
   wrap.innerHTML = svg + `<div class="fog fog1"></div><div class="fog fog2"></div>`;
+  if (paint) {
+    // The painting covers the drawn scene once it loads; if it is missing, the drawn scene stays.
+    const img = document.createElement("img");
+    img.className = "paint"; img.alt = ""; img.decoding = "async";
+    img.onload = () => img.classList.add("on");
+    img.onerror = () => img.remove();
+    img.src = paintUrl(theme);
+    wrap.insertBefore(img, wrap.querySelector(".fog"));
+  }
   return wrap;
 }
 

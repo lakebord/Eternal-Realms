@@ -1,7 +1,7 @@
 // App shell: main menu, campaign creation, world creator, library, archives, settings.
 
 import { h, toast, modal, confirmBox, promptBox, download, pickFile, readFileText, imageToPortrait, ago, initials } from "./ui.js";
-import { icon, emblem, scene, embers, ornament, GENRE_COLORS } from "./art.js";
+import { icon, emblem, scene, embers, ornament, GENRE_COLORS, paintUrl } from "./art.js";
 import { GENRES, GENRE_BY_ID, MODES, mechanicsFor, genreNames } from "./genres.js";
 import { newCampaign, clone, uid, migrate, clockLabel } from "./state.js";
 import { applyOps } from "./rules.js";
@@ -43,7 +43,7 @@ class App {
     this.stopFx?.();
     const theme = this.settings.theme !== "auto" ? this.settings.theme : "fantasy";
     document.body.dataset.theme = theme;
-    const s = h("div", { class: "screen" }, h("div", { class: "backdrop" }, scene(theme, { seed: 3, stars: 60, moon: false })), h("div", { class: "wrap" }, ...kids));
+    const s = h("div", { class: "screen" }, h("div", { class: "backdrop" }, scene(theme, { seed: 3, stars: 60, moon: false, paint: true })), h("div", { class: "wrap" }, ...kids));
     this.root.replaceChildren(s);
     s.scrollTop = 0;
     return s;
@@ -121,7 +121,8 @@ class App {
     const g = c.genres?.[0] || "custom";
     const [a, b] = GENRE_COLORS[g] || GENRE_COLORS.custom;
     const g2 = c.genres?.[1];
-    return h("div", { class: "camp-banner", style: { "--ga": a, "--gb": b, "--gc": g2 ? GENRE_COLORS[g2]?.[0] || a : a } },
+    const theme = c.mechanics?.theme || GENRE_BY_ID[g]?.theme || "custom";
+    return h("div", { class: "camp-banner", style: { "--ga": a, "--gb": b, "--gc": g2 ? GENRE_COLORS[g2]?.[0] || a : a, "--img": `url(${paintUrl(theme, true)})` } },
       h("div", { class: "cb-emblems" }, (c.genres || []).slice(0, 3).map((x) => emblem(x, 30))),
       h("div", { class: "cb-portrait" }, c.player?.portrait ? h("img", { src: c.player.portrait, alt: "" }) : initials(c.player?.name || "?")),
       c.parentId ? h("span", { class: "tag cb-tag" }, "branch") : null);
@@ -200,7 +201,7 @@ class App {
   stepGenres(st, render) {
     return [h("p", { class: "muted" }, st.genres.length ? `Selected: ${genreNames(st.genres)}. Combine as many as you like.` : "Pick one, or combine several into a single campaign."),
       h("div", { class: "genre-grid" }, GENRES.map((g) => h("button", { class: `genre ${st.genres.includes(g.id) ? "on" : ""}`, "aria-pressed": String(st.genres.includes(g.id)),
-        style: { "--ga": GENRE_COLORS[g.id]?.[0], "--gb": GENRE_COLORS[g.id]?.[1] },
+        style: { "--ga": GENRE_COLORS[g.id]?.[0], "--gb": GENRE_COLORS[g.id]?.[1], "--img": `url(${paintUrl(g.theme, true)})` },
         onclick: () => { st.genres = st.genres.includes(g.id) ? st.genres.filter((x) => x !== g.id) : [...st.genres, g.id]; st.progression = ""; st.supernatural = null; st.currencyName = ""; render(); } },
         h("span", { class: "g-art" }, emblem(g.id, 44), h("span", { class: "g-check" }, "✓")),
         h("span", { class: "g-text" }, h("span", { class: "gn" }, g.name), h("span", { class: "gb" }, g.blurb))))),
